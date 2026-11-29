@@ -16,7 +16,9 @@
 	"removes_per_visit": 1,
 	"piece_offers": 2,
 	"piece_pool": ["pawn", "knight", "bishop", "rook", "queen"],
-	"piece_prices": { "pawn": 1, "knight": 2, "bishop": 2, "rook": 3, "queen": 5 }
+	"piece_prices": { "pawn": 1, "knight": 2, "bishop": 2, "rook": 3, "queen": 5 },
+	"artifact_pool": ["free_king"],
+	"artifact_prices": { "free_king": 3 }
   },
   "coaching": {
 	"card_offers": 3,

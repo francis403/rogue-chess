@@ -368,6 +368,17 @@ func end_turn() -> Array[Dictionary]:
 	return events
 
 
+## Debug only (the Shift+P debug menu): ends the match now with `side` as the
+## winner, reason "debug". Scores and captures stay as they are.
+func debug_win(side: int) -> Array[Dictionary]:
+	if _is_over:
+		return [_error_event("match_over")]
+	var events: Array[Dictionary] = []
+	_clear_pending_escape()
+	_end_match(side, "debug", events)
+	return events
+
+
 ## Deep copy for AI search. Cards and PieceData are shared (both read-only here).
 func clone() -> ChessMatch:
 	var copy := ChessMatch.new()
@@ -412,20 +423,30 @@ func _add_side(side: int, side_setup: Dictionary) -> void:
 			_player_pieces_used.append(data.uid)
 
 
-## D28: if either side has Sinkholes, place min..max holes on empty middle squares.
+## D28: min..max holes on random squares of the middle ranks, between both sides'
+## deploy rows. RunSession rolls them at match setup (D75); a match rolls its own
+## only when its setup has no "holes". Every middle square is a candidate: no piece
+## deploys there (a crafted match with a middle piece may get one hole fewer).
+static func roll_holes(rng: RandomNumberGenerator, board_size: int, deploy_rows: int) -> Array[Vector2i]:
+	var hole_config: Dictionary = GameConfig.data("artifacts")["artifacts"]["holes"]
+	var count := rng.randi_range(int(hole_config["min"]), int(hole_config["max"]))
+	var candidates: Array[Vector2i] = []
+	for y in range(deploy_rows, board_size - deploy_rows):
+		for x in board_size:
+			candidates.append(Vector2i(x, y))
+	var holes: Array[Vector2i] = []
+	for _i in mini(count, candidates.size()):
+		holes.append(candidates.pop_at(rng.randi_range(0, candidates.size() - 1)))
+	return holes
+
+
+## D28: if either side has Sinkholes, place the rolled holes (no piece deploys there).
 func _place_random_holes() -> void:
 	if not (_sides[PLAYER].has_artifact("holes") or _sides[OPPONENT].has_artifact("holes")):
 		return
-	var hole_config: Dictionary = GameConfig.data("artifacts")["artifacts"]["holes"]
-	var count := _rng.randi_range(int(hole_config["min"]), int(hole_config["max"]))
-	var deploy_rows := int(_config("deploy_rows"))
-	var candidates: Array[Vector2i] = []
-	for y in range(deploy_rows, _board.size - deploy_rows):
-		for x in _board.size:
-			if _board.is_empty(Vector2i(x, y)):
-				candidates.append(Vector2i(x, y))
-	for _i in mini(count, candidates.size()):
-		_board.add_hole(candidates.pop_at(_rng.randi_range(0, candidates.size() - 1)))
+	for square in roll_holes(_rng, _board.size, int(_config("deploy_rows"))):
+		if _board.is_empty(square):
+			_board.add_hole(square)
 
 
 func _start_turn() -> Array[Dictionary]:

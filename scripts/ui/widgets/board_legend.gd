@@ -3,28 +3,37 @@ extends Control
 ## A key to the board marks, drawn with the same shapes BoardView and PieceToken
 ## use: dot = move, ring = capture, brass corners = can move, oxblood frame =
 ## gives check, steel coin = shield, ember number = burn turns left, and (when the
-## board has any) the dark pit of a hole.
+## board has any) the dark pit of a hole. `holes_only` is the setup board's key:
+## one centred line for the holes, sized to its text.
 
 const ROW := 24.0
 const SWATCH := 18.0
 const ENTRIES := [["dot", "Move here"], ["ring", "Capture"], ["corners", "Can move"],
 	["check", "Gives check"], ["shield", "Shield"], ["burn", "Burn turns left"]]
 const HOLE_ENTRY := ["hole", "Hole: no piece"]
+const SETUP_HOLE_ENTRY := ["hole", "Sinkholes: no piece can stop on a hole; only knights jump them"]
 
 ## Set before it enters the tree: adds the hole entry (Sinkholes boards).
 var show_holes: bool = false
+## Set before it enters the tree: only the hole entry, on one line as wide as its text.
+var holes_only: bool = false
 var _entries: Array = ENTRIES
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if holes_only:
+		_entries = [SETUP_HOLE_ENTRY]
+		var text_width := get_theme_default_font().get_string_size(SETUP_HOLE_ENTRY[1], HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.CAPTION).x
+		custom_minimum_size = Vector2(SWATCH + Metrics.S + ceilf(text_width), ROW)
+		return
 	if show_holes:
 		_entries = ENTRIES + [HOLE_ENTRY]
 	custom_minimum_size = Vector2(0, ROW * ceili(_entries.size() / 2.0))
 
 
 func _draw() -> void:
-	var column_width := size.x / 2.0
+	var column_width := size.x if holes_only else size.x / 2.0
 	for i in _entries.size():
 		var at := Vector2((i % 2) * column_width, floori(i / 2.0) * ROW)
 		var swatch := Rect2(at + Vector2(0, (ROW - SWATCH) / 2.0), Vector2.ONE * SWATCH)

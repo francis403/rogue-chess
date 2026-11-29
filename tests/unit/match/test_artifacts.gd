@@ -82,6 +82,26 @@ func test_holes_are_deterministic_by_seed() -> void:
 	assert_eq(H.sorted(first.holes()), H.sorted(second.holes()))
 
 
+func test_roll_holes_is_deterministic_and_matches_the_match_placement() -> void:
+	var board_size := int(GameConfig.value("match", "board_size"))
+	var deploy_rows := int(GameConfig.value("match", "deploy_rows"))
+	for seed_value in [3, 42]:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		var again := RandomNumberGenerator.new()
+		again.seed = seed_value
+		assert_eq(ChessMatch.roll_holes(rng, board_size, deploy_rows), ChessMatch.roll_holes(again, board_size, deploy_rows))
+		# The match shuffles both decks before rolling, with the same RNG.
+		var match_rng := RandomNumberGenerator.new()
+		match_rng.seed = seed_value
+		for _side in 2:
+			MatchSide.shuffle(H.FIVE_MOVES.duplicate(), match_rng)
+		var expected := ChessMatch.roll_holes(match_rng, board_size, deploy_rows)
+		var rosters := _standard_rosters()
+		var game := H.make(rosters[0], rosters[1], H.FIVE_MOVES, H.FIVE_MOVES, {"seed": seed_value, "player_artifacts": ["holes"]})
+		assert_eq(H.sorted(game.holes()), H.sorted(expected), "seed %d" % seed_value)
+
+
 func test_no_legal_play_lands_on_a_hole() -> void:
 	var holes: Array[Vector2i] = [Vector2i(0, 2), Vector2i(2, 2), Vector2i(4, 3)]
 	var rosters := _standard_rosters()

@@ -169,3 +169,66 @@ func test_scout_is_sold_in_the_shop_only() -> void:
 			break
 	assert_false(scout_offer.is_empty(), "some shop offers a Scout")
 	assert_eq(scout_offer.get("price"), int(economy["shop"]["card_prices"]["normal"]))
+
+
+func test_travel_throne_is_offered_at_its_config_price() -> void:
+	var price := int(GameConfig.data("economy")["shop"]["artifact_prices"]["free_king"])
+	assert_eq(price, 3)
+	assert_eq(session.shop_offers()["artifacts"], [{"id": "free_king", "price": price, "sold": false}])
+
+
+func test_travel_throne_needs_enough_points() -> void:
+	session.points = 2
+	var result := session.buy_artifact(0)
+	assert_false(result["ok"])
+	assert_string_contains(result["error"], "Not enough points")
+	assert_eq(session.points, 2)
+	assert_eq(session.artifacts, [] as Array[String])
+	assert_false(session.buy_artifact(1)["ok"], "bad index")
+
+
+func test_buy_travel_throne_once_per_run() -> void:
+	session.points = 10
+	assert_true(session.buy_artifact(0)["ok"])
+	assert_eq(session.artifacts, ["free_king"] as Array[String])
+	assert_true(session.has_free_king())
+	assert_eq(session.points, 7)
+	assert_true(session.shop_offers()["artifacts"][0]["sold"])
+	assert_false(session.buy_artifact(0)["ok"], "each offer only once")
+	assert_eq(session.points, 7)
+	session.leave_shop()
+	Helper.win_and_skip(session, "L3")
+	Helper.win_and_skip(session, "L4")
+	session.choose_node("L5")
+	session.leave_coaching()
+	Helper.win_and_skip(session, "L6")
+	assert_eq(session.artifacts, ["free_king"] as Array[String], "owned for the rest of the run")
+
+
+func test_owned_artifact_is_not_offered_at_the_next_shop() -> void:
+	var owned_run := Helper.started_session(dir, 2)
+	owned_run.artifacts.append("free_king")
+	Helper.win_and_skip(owned_run, "L1")
+	owned_run.choose_node("L2")
+	assert_eq(owned_run.shop_offers()["artifacts"], [])
+
+
+func test_owning_the_artifact_already_refuses_the_offer() -> void:
+	session.points = 10
+	session.artifacts.append("free_king")
+	var result := session.buy_artifact(0)
+	assert_false(result["ok"])
+	assert_eq(result["error"], "You already own the Travel Throne")
+	assert_eq(session.points, 10)
+
+
+func test_artifact_purchase_is_logged() -> void:
+	session.points = 10
+	session.buy_artifact(0)
+	var run_data: Dictionary = session.logger.run_data()
+	var event: Dictionary = run_data["events"][-1]
+	assert_eq(event["kind"], "purchase_artifact")
+	assert_eq(event["artifact"], "free_king")
+	assert_eq(event["price"], 3)
+	assert_eq(event["node"], "L2")
+	assert_eq(run_data["artifacts"], ["free_king"])

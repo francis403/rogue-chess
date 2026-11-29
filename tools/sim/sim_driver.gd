@@ -17,6 +17,7 @@ const COACHING_ACCEPT_CHANCE := 0.7
 const COACHING_DECLINE_CHANCE := 0.5
 const PLAYER_SKIP_CHANCE := 0.02
 const RANDOM_ESCAPE_CHANCE := 0.15
+const NO_SQUARE := Vector2i(-1, -1)
 ## Player bot strength cycles per run, so some runs beat the boss and some lose early.
 const PLAYER_PROFILES: Array[Dictionary] = [
 	{"depth": 2, "random_chance": 0.0},
@@ -31,7 +32,7 @@ var root_dir: String
 var meta: MetaStore
 var failures: Array[String] = []
 var stats := {
-	"runs": 0, "runs_won": 0, "boss_reached": 0, "fire_runs": 0, "artifact_runs": 0,
+	"runs": 0, "runs_won": 0, "boss_reached": 0, "fire_runs": 0, "artifact_runs": 0, "artifacts_bought": 0,
 	"matches": 0, "match_rounds": 0, "match_actions": 0, "matches_by_opponent": {}, "match_reasons": {},
 	"checks": 0, "checks_without_escape": 0, "escapes": 0, "escapes_declined": 0,
 	"run_msec": 0, "decisions_by_depth": {}, "decision_usec_by_depth": {}, "max_decision_usec_by_depth": {},
@@ -187,28 +188,36 @@ func _play_match_node(session: RunSession, profile: Dictionary) -> bool:
 	return _ok(session.finish_match(result), "finish_match")
 
 
-## King on a random back-row square plus a random affordable subset of the collection.
+## The king plus a random affordable subset of the collection, each on a random free
+## square it is allowed on (D71–D73: the king's is king_square() without the Travel Throne).
 func _random_roster(session: RunSession) -> Array[Dictionary]:
-	var squares: Array = []
-	for y in int(GameConfig.value("match", "deploy_rows")):
-		for x in int(GameConfig.value("match", "board_size")):
-			squares.append(Vector2i(x, y))
-	_shuffle(squares)
+	var taken: Array[Vector2i] = []
 	var others: Array = []
 	var roster: Array[Dictionary] = []
 	for piece in session.collection:
 		if piece.type == "king":
-			roster.append({"piece": piece, "square": squares.pop_back()})
+			taken.append(_random_free_square(session.allowed_deploy_squares(piece), taken))
+			roster.append({"piece": piece, "square": taken.back()})
 		else:
 			others.append(piece)
 	_shuffle(others)
 	var budget := session.deploy_budget()
 	for piece: PieceData in others:
-		if squares.is_empty() or piece.deploy_cost() > budget or _rng.randf() >= ROSTER_PICK_CHANCE:
+		if piece.deploy_cost() > budget or _rng.randf() >= ROSTER_PICK_CHANCE:
+			continue
+		var square := _random_free_square(session.allowed_deploy_squares(piece), taken)
+		if square == NO_SQUARE:
 			continue
 		budget -= piece.deploy_cost()
-		roster.append({"piece": piece, "square": squares.pop_back()})
+		taken.append(square)
+		roster.append({"piece": piece, "square": square})
 	return roster
+
+
+## A random square of `squares` not in `taken`, or NO_SQUARE.
+func _random_free_square(squares: Array[Vector2i], taken: Array[Vector2i]) -> Vector2i:
+	var free := squares.filter(func(square: Vector2i) -> bool: return not taken.has(square))
+	return NO_SQUARE if free.is_empty() else free[_rng.randi_range(0, free.size() - 1)]
 
 
 ## Plays a match to the end. Returns its result, or {} after recording a failure.
@@ -304,7 +313,11 @@ func _take_reward(session: RunSession) -> bool:
 
 func _shop(session: RunSession) -> bool:
 	var offers := session.shop_offers()
-	for kind in ["cards", "pieces"]:
+	var buy := {"cards": session.buy_card, "pieces": session.buy_piece, "artifacts": session.buy_artifact}
+	# A random order, so the points don't always go to cards first (the artifact gets bought too).
+	var kinds := ["cards", "pieces", "artifacts"]
+	_shuffle(kinds)
+	for kind: String in kinds:
 		for index in offers[kind].size():
 			var offer: Dictionary = offers[kind][index]
 			if offer["sold"] or offer["price"] > session.points or _rng.randf() >= SHOP_BUY_CHANCE:
@@ -312,9 +325,11 @@ func _shop(session: RunSession) -> bool:
 			# Nor does it play Scouts (D30).
 			if kind == "cards" and (offer["card"] as CardData).is_reveal():
 				continue
-			var result := session.buy_card(index) if kind == "cards" else session.buy_piece(index)
+			var result: Dictionary = buy[kind].call(index)
 			if not _ok(result, "buy %s" % kind):
 				return false
+			if kind == "artifacts":
+				stats["artifacts_bought"] += 1
 	var can_remove: bool = offers["removes_left"] > 0 and session.points >= offers["remove_price"] \
 		and session.deck.size() > int(GameConfig.value("economy", "min_deck_size"))
 	if can_remove and _rng.randf() < SHOP_REMOVE_CHANCE:
@@ -431,8 +446,8 @@ func summary_lines() -> Array[String]:
 			failure_count(), stats["crashes"], stats["action_errors"], stats["illegal_states"], stats["softlocks"], stats["log_errors"]],
 		"run win rate (boss beaten): %d/%d = %.1f%%" % [stats["runs_won"], stats["runs"], 100.0 * stats["runs_won"] / runs],
 		"boss reached: %d, boss beaten: %d" % [stats["boss_reached"], stats["runs_won"]],
-		"fire runs: %d, runs with artifacts: %d, unlocked at the end: sets %s, artifacts %s" % [
-			stats["fire_runs"], stats["artifact_runs"], meta.unlocked_piece_sets, meta.unlocked_artifacts],
+		"fire runs: %d, runs with artifacts: %d, shop artifacts bought: %d, unlocked at the end: sets %s, artifacts %s" % [
+			stats["fire_runs"], stats["artifact_runs"], stats["artifacts_bought"], meta.unlocked_piece_sets, meta.unlocked_artifacts],
 		"matches: %d, avg rounds %.1f, avg actions %.1f" % [stats["matches"], float(stats["match_rounds"]) / matches, float(stats["match_actions"]) / matches],
 	]
 	lines.append("match end reasons: %s" % stats["match_reasons"])

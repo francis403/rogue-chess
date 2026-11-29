@@ -183,7 +183,8 @@ func force_press(node: Button) -> void:
 	node.pressed.emit()
 
 
-## A left click delivered to the control's own _gui_input at a local position.
+## A left click (press, then release) delivered to the control's own _gui_input
+## at a local position. Most widgets act on the press; roster rows on the release.
 func click(control: Control, local: Vector2 = Vector2(-1, -1)) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
@@ -191,6 +192,10 @@ func click(control: Control, local: Vector2 = Vector2(-1, -1)) -> void:
 	event.position = local if local.x >= 0.0 else control.size / 2.0
 	event.global_position = control.get_global_transform() * event.position
 	control._gui_input(event)
+	if is_instance_valid(control) and control.is_inside_tree():
+		var release := event.duplicate() as InputEventMouseButton
+		release.pressed = false
+		control._gui_input(release)
 
 
 func right_click(control: Control) -> void:
@@ -274,7 +279,7 @@ func build_roster(entries: Array) -> void:
 
 func _benched_row(piece_type: String) -> RosterRow:
 	for row: RosterRow in find_all(screen(), RosterRow):
-		if row.piece.type == piece_type and not _on_roster_board(row.piece):
+		if row.piece != null and row.piece.type == piece_type and not _on_roster_board(row.piece):
 			return row
 	return null
 

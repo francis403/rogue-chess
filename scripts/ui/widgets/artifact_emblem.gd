@@ -3,7 +3,7 @@ extends Control
 ## An artifact's medallion, drawn in code like the piece tokens: a brass coin with
 ## a dark rim and a simple ink drawing (Espresso a cup, Trophy Case a trophy,
 ## Sinkholes a board with holes, Powder Keg a bomb, foresight a glass ball on
-## its stand). Unknown ids get a "?".
+## its stand, Travel Throne a crown over a two-way arrow). Unknown ids get a "?".
 ## `is_dim` draws it unlit (not chosen): a dark coin with brass ink.
 
 var artifact_id: String = ""
@@ -45,6 +45,8 @@ func _draw() -> void:
 			_bomb(centre, unit, ink)
 		"foresight":
 			_foresight(centre, unit, ink, face)
+		"free_king":
+			_free_king(centre, unit, ink, face)
 		_:
 			var font := UiFonts.serif_bold()
 			var font_size := int(radius)
@@ -122,6 +124,28 @@ func _foresight(c: Vector2, u: float, ink: Color, face: Color) -> void:
 	for i in 4:
 		var reach := Vector2.from_angle(TAU * i / 8.0) * u * (0.28 if i % 2 == 0 else 0.16)
 		draw_line(spark - reach, spark + reach, ink, maxf(u * 0.09, 1.2), true)
+
+
+## A three-pointed crown over a two-headed arrow: the king may move.
+func _free_king(c: Vector2, u: float, ink: Color, face: Color) -> void:
+	var crown := PackedVector2Array()
+	for at: Vector2 in [Vector2(-0.8, 0.2), Vector2(-0.95, -0.7), Vector2(-0.45, -0.25), Vector2(0, -0.95),
+			Vector2(0.45, -0.25), Vector2(0.95, -0.7), Vector2(0.8, 0.2)]:
+		crown.append(c + at * u + Vector2(0, -u * 0.15))
+	draw_colored_polygon(crown, ink)
+	for tip: Vector2 in [Vector2(-0.95, -0.85), Vector2(0, -1.1), Vector2(0.95, -0.85)]:
+		draw_circle(c + tip * u, u * 0.13, ink)
+	# A band across the crown's base, in the coin's face.
+	draw_line(c + Vector2(-0.72, -0.12) * u, c + Vector2(0.72, -0.12) * u, face, maxf(u * 0.08, 1.0), true)
+	var y := c.y + u * 0.72
+	draw_line(Vector2(c.x - u * 0.8, y), Vector2(c.x + u * 0.8, y), ink, maxf(u * 0.16, 1.5), true)
+	for side: float in [-1.0, 1.0]:
+		var point := Vector2(c.x + side * u * 1.15, y)
+		_points.resize(3)
+		_points[0] = point
+		_points[1] = point + Vector2(-side * u * 0.42, -u * 0.3)
+		_points[2] = point + Vector2(-side * u * 0.42, u * 0.3)
+		draw_colored_polygon(_points, ink)
 
 
 func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, color: Color) -> void:

@@ -1,7 +1,8 @@
 extends Control
 ## Screen manager: swaps one screen at a time under the run HUD, picks the music,
 ## and owns the global keys (rc_settings F1, Esc settings outside the match,
-## rc_deck D, rc_collection C; remappable, see Settings).
+## rc_deck D, rc_collection C; remappable, see Settings). Shift+P toggles the debug
+## menu in debug builds (editor runs), never in exported release builds.
 
 ## Preloaded once (a bad path fails at parse time, not on the screen change).
 const SCREENS := {
@@ -30,6 +31,7 @@ const NAV_WINDOW_MSEC := 120
 
 var current_screen: Control
 var current_screen_name: String = ""
+var debug_menu: DebugMenu
 var _entrance: Tween
 var _nav_key_msec: int = -100000
 
@@ -46,6 +48,9 @@ func _ready() -> void:
 	_hud.deck_requested.connect(_show_deck)
 	_hud.collection_requested.connect(_show_collection)
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+	if OS.is_debug_build():
+		debug_menu = DebugMenu.new()
+		add_child(debug_menu)
 	show_screen(Game.TITLE)
 
 
@@ -60,6 +65,8 @@ func show_screen(screen_name: String) -> void:
 	_screen_host.add_child(current_screen)
 	_hud.visible = HUD_SCREENS.has(screen_name)
 	_hud.refresh()
+	if debug_menu != null:
+		debug_menu.refresh()
 	_play_entrance(current_screen)
 
 
@@ -105,11 +112,22 @@ func _on_focus_changed(_control: Control) -> void:
 		Sfx.play("ui_hover")
 
 
-## F1 runs before any screen or overlay sees the key, so it works everywhere.
+## F1 (and Shift+P for the debug menu) run before any screen or overlay sees the
+## key, so they work everywhere.
 func _shortcut_input(event: InputEvent) -> void:
 	if A11y.is_action(event, &"rc_settings"):
 		get_viewport().set_input_as_handled()
 		toggle_settings()
+	elif debug_menu != null and is_debug_key(event):
+		get_viewport().set_input_as_handled()
+		debug_menu.toggle()
+
+
+## Shift+P (layout key, no other modifier): toggles the debug menu.
+static func is_debug_key(event: InputEvent) -> bool:
+	var key := event as InputEventKey
+	return key != null and key.pressed and not key.echo and key.keycode == KEY_P \
+		and key.shift_pressed and not (key.ctrl_pressed or key.meta_pressed or key.alt_pressed)
 
 
 ## Reached only by keys no focused control, overlay or screen used.
