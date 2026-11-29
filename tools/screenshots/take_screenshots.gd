@@ -2,7 +2,9 @@ extends Node
 ## Drives runs through every screen and saves PNGs:
 ##   docs/screenshots/NN_*.png          every screen at 1280x720 (the base canvas); 42-46
 ##                                      are Deep Vision (artifact select, its match, Scout,
-##                                      the settled reveal)
+##                                      the settled reveal); 47-50 the match setup rules
+##                                      (Sinkholes on the setup board, the pawn stack, the
+##                                      Travel Throne bought and used)
 ##   docs/screenshots/1080p/NN_*.png    a subset as a 1920x1080 window shows it
 ##   docs/screenshots/16x10/NN_*.png    the same subset in a 1280x800 window (aspect expand)
 ##   docs/screenshots/frames/*_NN.png   motion frame sequences (capture, explosion, card play,
@@ -58,6 +60,7 @@ func _ready() -> void:
 	await _third_run()
 	await _extras_run()
 	await _deep_vision_run()
+	await _setup_rules_run()
 	await _moments.motion_frames()
 	await _menu_frames()
 	await _close_stage()
@@ -84,6 +87,7 @@ func _large_text_pass() -> void:
 	await _third_run()
 	await _extras_run()
 	await _deep_vision_run()
+	await _setup_rules_run()
 	await _close_stage()
 	_remove_dir(_temp_dir)
 	DirAccess.remove_absolute(TEMP_PARENT)  # only once empty
@@ -284,6 +288,62 @@ func _deep_vision_run() -> void:
 	await _moments.deep_vision_scout_scene()
 
 
+## The match setup rules (docs/specs/match-setup-rules.md): Sinkholes drawn on the
+## setup board with their legend; the "Pawns ×N" stack picked up (rank 2 lit) next
+## to an upgraded pawn's own row; the Travel Throne bought in the shop; and the
+## king moved off c1 with it, picked up again (both back ranks lit).
+func _setup_rules_run() -> void:
+	_unlock_all_artifacts()
+	Game.new_run(33)
+	Game.run.choose_piece_set("standard")
+	Game.run.choose_artifacts(["holes"])
+	_go("M1")
+	await _shot("roster_holes")
+	Game.new_run(11)
+	Game.run.choose_piece_set("standard")
+	_skip_artifacts()
+	for piece: PieceData in Game.run.collection:
+		if piece.type == "pawn":
+			piece.upgrade = "range"  # as if coached: it leaves the stack for its own row
+			break
+	_go("L1")
+	await _stage.wait(ShotStage.SETTLE)
+	_screen()._bench_all()
+	_stack_row().pressed.emit()
+	await get_tree().process_frame
+	# The stack is the cheapest row, last in the list: scroll to the end (whole rows).
+	var scroll: ScrollContainer = _screen()._list_scroll
+	scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+	await _shot("roster_pawn_stack")
+	Game.run.build_match_setup(Game.run.default_roster())
+	Game.run.finish_match({"winner": 0, "reason": "score", "scores": [10, 4]})
+	Game.run.skip_reward()
+	Game.run.points += 1  # 3: enough for the Travel Throne
+	_go("L2")
+	await _stage.wait(ShotStage.SETTLE)
+	for button: Button in _screen().find_children("*", "Button", true, false):
+		if button.tooltip_text.begins_with("Travel Throne"):
+			button.pressed.emit()
+	await _shot("shop_travel_throne_bought", 0.4)
+	Game.run.leave_shop()
+	_go("L3")
+	await _stage.wait(ShotStage.SETTLE)
+	var square := Vector2i(1, 1)
+	_screen()._on_square_clicked(square)  # benches the pawn there (Auto fills rank 2)
+	_screen()._on_square_clicked(Game.run.king_square())  # picks the king up
+	_screen()._on_square_clicked(square)  # sets it down off c1
+	_screen()._on_square_clicked(square)  # and picks it up again
+	await _shot("roster_travel_throne")
+
+
+## The roster's "Pawns ×N" row.
+func _stack_row() -> RosterRow:
+	for row: RosterRow in _screen().find_children("*", "RosterRow", true, false):
+		if row.is_stack and not row.is_queued_for_deletion():
+			return row
+	return null
+
+
 ## Hovers the player's hand card `index` (the card lifts and its tooltip text shows).
 func _hover_card(index: int) -> void:
 	var views := _screen().find_children("*", "CardView", true, false).filter(
@@ -367,7 +427,7 @@ func _pick_up_with_keyboard() -> bool:
 		return false
 	var picked: Control = rows[0]
 	for row: Control in rows:
-		if row.piece.type != "king" and _screen()._square_of(row.piece) == BoardView.NO_SQUARE:
+		if row.piece != null and row.piece.type != "king" and _screen()._square_of(row.piece) == BoardView.NO_SQUARE:
 			picked = row
 			break
 	picked.grab_focus()

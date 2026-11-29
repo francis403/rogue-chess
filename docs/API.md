@@ -10,7 +10,8 @@ var game := ChessMatch.new({
   "player":   {"roster": [{"piece": PieceData, "square": Vector2i}], "deck": Array[CardData], "artifacts": Array[String]},
   "opponent": {"id": String, "roster": [...same...], "deck": Array[CardData], "artifacts": Array[String],
                "hidden_cards": int},  # optional: missing → match.json opponent_hidden_cards (1); negative → 0
-  # optional, tests/debug only: fixed holes instead of the random Sinkholes placement
+  # optional: fixed holes instead of the random Sinkholes placement. RunSession always passes
+  # the ones it rolled at match setup (D75); crafted matches and tests may leave it out.
   "holes": Array[Vector2i],
 })
 ```
@@ -18,6 +19,7 @@ var game := ChessMatch.new({
 - Every `PieceData` and `CardData` is **copied**; the match never mutates what you pass in (a used shield is reported in `result()` instead, D20). Extra keys in `opponent` (name, search_depth, ...) are ignored.
 - The constructor shuffles both decks (Book cards on top, D10), places holes (D28), draws the opponent's first hand (it holds its next hand during the player's turn, D63), and **starts the first turn** (`match.json: player_moves_first`, D2). Its events are in `initial_events()`. A side with no legal piece move at the start of its turn loses immediately (D14) — this can happen in the constructor.
 - An invalid roster square (off-board or taken) fails an `assert` (D54); release builds skip that entry.
+- `ChessMatch.roll_holes(rng: RandomNumberGenerator, board_size: int, deploy_rows: int) -> Array[Vector2i]` (static) — the D28 roll: `artifacts.json: holes` min..max distinct squares on ranks `deploy_rows`..`board_size - deploy_rows - 1`. The constructor uses it (after the deck shuffles, with the match RNG) when either side has Sinkholes and the setup has no `"holes"`; RunSession uses it with the run RNG at match setup.
 
 ### Queries (never change state)
 
@@ -162,7 +164,7 @@ Every action returns `{"ok": bool, "error": String}` (`error` is "" on success, 
 | `run_seed` | int | |
 | `phase` | `Phase` | |
 | `piece_set` | String | "" until chosen |
-| `artifacts` | `Array[String]` | chosen at run start |
+| `artifacts` | `Array[String]` | chosen at run start, plus any bought in the shop |
 | `collection` | `Array[PieceData]` | every piece owned, all in `piece_set`; upgrades live on the pieces |
 | `deck` | `Array[CardData]` | the run deck |
 | `points` | int | training points, never negative |
@@ -190,7 +192,7 @@ Starting collection = `economy.json: starting_collection` in the chosen set. Sta
 | call | returns |
 |---|---|
 | `available_nodes()` | `Array[String]` node ids selectable now (start nodes first; [] outside MAP) |
-| `choose_node(id)` | result; moves to MATCH_SETUP / SHOP / COACHING |
+| `choose_node(id)` | result; moves to MATCH_SETUP / SHOP / COACHING. Into MATCH_SETUP it fixes the opponent setup (artifacts included) and rolls the holes (D75) |
 | `current_node_info()` | `{id, floor, lane, type, opponent, next}` or {} |
 
 `MapGraph` (from `config/map.json`): `floors()`, `start_nodes()`, `node_ids()`, `has_node(id)`, `node(id) -> {id, floor, lane, type: "match"|"shop"|"coaching"|"boss", opponent: String ("" for shop/coaching), next: Array[String]}`, `available_nodes(current_id)` ("" → start nodes), `nodes_on_floor(n)`.
@@ -200,17 +202,23 @@ Starting collection = `economy.json: starting_collection` in the chosen set. Sta
 A roster is `Array` of `{"piece": PieceData, "square": Vector2i}`.
 
 - `deploy_budget() -> int` (12).
-- `default_roster() -> Array[Dictionary]` — the "Auto" button: king + up to `economy.json: default_roster.pawns` pawns, then the highest `deploy_cost()` pieces that still fit (upgraded first on ties). Pawns go on the front rank (y = 1) centre-out, others on y = 0 centre-out, king at (2, 0). Always valid.
-- `validate_roster(roster) -> {ok, error, cost}` — pieces must be in the collection (matched by uid), no duplicates, king present (free), squares unique with x 0..5 and y 0..1, total `deploy_cost()` ≤ budget (Deploy −1 and Fire −1 included). `cost` only on success.
+- `king_square() -> Vector2i` — `match.json: king_square` ((2, 0) = c1), where the king starts without the Travel Throne (D72).
+- `has_free_king() -> bool` — `artifacts` has `free_king` (Travel Throne, D73).
+- `allowed_deploy_squares(piece: PieceData) -> Array[Vector2i]` — the squares the piece may start on, ignoring occupancy (D71–D73): a pawn (upgraded or not) every square of rank `match.json: pawn_rank` (1), any other non-king piece every square of rank `piece_rank` (0), the king `[king_square()]`, or every square of ranks 0..`deploy_rows - 1` with the Travel Throne.
+- `deploy_square_error(piece: PieceData, square: Vector2i) -> String` — "" if `allowed_deploy_squares(piece)` has the square, else the player-facing reason in board ranks 1–6 (D77): "Pawns can only start on rank 2", "Your rook can only start on rank 1", "Your king starts on c1. The Travel Throne (shop) lets you move it", with the artifact "Your king can only start on ranks 1-2".
+- `default_roster() -> Array[Dictionary]` — the "Auto" button (D74): the king on `king_square()` (also with the Travel Throne), up to `economy.json: default_roster.pawns` pawns (upgraded first) on the pawn rank centre-out, then the highest `deploy_cost()` pieces that still fit the budget (upgraded first on ties) on the piece rank's free squares centre-out. Nothing overflows to the other rank. Always valid.
+- `validate_roster(roster) -> {ok, error, cost}` — pieces must be in the collection (matched by uid), no duplicates, squares with x 0..5 and y 0..1, each on a square `deploy_square_error()` allows (its text is the error), squares unique, king present (free), total `deploy_cost()` ≤ budget (Deploy −1 and Fire −1 included). `cost` only on success.
+- `match_holes() -> Array[Vector2i]` — the holes rolled by `choose_node()` for the coming match ([] without Sinkholes on either side, and outside MATCH_SETUP), for drawing on the setup board.
 - `build_match_setup(roster) -> Dictionary` (MATCH_SETUP only; moves to MATCH). On failure returns `{"ok": false, "error": ...}` and stays in MATCH_SETUP; on success (no `ok` key):
 
 ```
 {"seed": int,
  "player":   {"roster": [{"piece": PieceData, "square": Vector2i}], "deck": Array[CardData], "artifacts": Array[String]},
  "opponent": {"id": "easy"|"medium"|"boss", "name": String, "difficulty": String, "search_depth": int, "random_chance": float,
-			  "hidden_cards": int, "roster": [{"piece": PieceData (standard), "square": Vector2i}], "deck": Array[CardData], "artifacts": Array[String]}}
+			  "hidden_cards": int, "roster": [{"piece": PieceData (standard), "square": Vector2i}], "deck": Array[CardData], "artifacts": Array[String]},
+ "holes": Array[Vector2i]}   # match_holes(), always present, possibly empty
 ```
-Player pieces and cards are **copies** (same uid) so the match can never change the run. Opponent squares come from `opponents.json` ([x, y], y = 4..5); opponent artifacts are `artifact_count` distinct random ids from `artifacts.json: opponent_pool` (D30, D69); `hidden_cards` comes from `opponents.json` (missing → `match.json: opponent_hidden_cards`).
+Player pieces and cards are **copies** (same uid) so the match can never change the run. Opponent squares come from `opponents.json` ([x, y], y = 4..5); opponent artifacts are `artifact_count` distinct random ids from `artifacts.json: opponent_pool` (D30, D69), picked by `choose_node()`; `hidden_cards` comes from `opponents.json` (missing → `match.json: opponent_hidden_cards`).
 
 - `finish_match(result) -> result` (MATCH only). `result`:
 ```
@@ -228,8 +236,8 @@ Only `winner` is required. Effects: pieces in `shields_consumed` that still have
 
 ### Shop (SHOP → MAP)
 
-- `shop_offers() -> {"cards": [{"card": CardData, "price": int, "sold": bool}], "pieces": [{"piece": PieceData, "price": int, "sold": bool}], "remove_price": int, "removes_left": int}` — generated once on entering the shop (3 distinct cards from `shop.card_pool` priced by rarity — the only source of Scout cards, D70 — 2 distinct pieces in the run's set priced from `piece_prices`).
-- `buy_card(index)`, `buy_piece(index)` — each offer once; refused with "Not enough points ..." when short. A bought piece does not add a card (D34).
+- `shop_offers() -> {"cards": [{"card": CardData, "price": int, "sold": bool}], "pieces": [{"piece": PieceData, "price": int, "sold": bool}], "artifacts": [{"id": String, "price": int, "sold": bool}], "remove_price": int, "removes_left": int}` — generated once on entering the shop (3 distinct cards from `shop.card_pool` priced by rarity — the only source of Scout cards, D70 — 2 distinct pieces in the run's set priced from `piece_prices`, and every `shop.artifact_pool` id the player doesn't own, priced from `artifact_prices`: the Travel Throne, 3, D73).
+- `buy_card(index)`, `buy_piece(index)`, `buy_artifact(index)` — each offer once; refused with "Not enough points ..." when short. A bought piece does not add a card (D34). A bought artifact joins `artifacts` for the rest of the run (refused with "You already own the ..." if it is owned); logged as `purchase_artifact` `{node, artifact, price}`.
 - `remove_card(card_uid)` — `removes_per_visit` (1) per shop, price `remove_price`, refused when the deck would drop below `min_deck_size` (4) or the card is the last Move card (D53).
 - `leave_shop()`.
 
@@ -258,7 +266,7 @@ Only `winner` is required. Effects: pieces in `shields_consumed` that still have
 			  "deck": [card dicts at the win/loss], "roster": [piece dicts + "square": [x, y]],
 			  "pieces_used": [roster piece dicts, pre-match upgrades], "pieces_moved": [roster piece dicts, pre-match upgrades],
 			  "shields_consumed": [uids], "points_after"}],
- "events": [{"kind": "reward"|"reward_skip"|"purchase_card"|"purchase_piece"|"remove_card"|"upgrade", "node", "card"|"piece", "price"|"points"}],
+ "events": [{"kind": "reward"|"reward_skip"|"purchase_card"|"purchase_piece"|"purchase_artifact"|"remove_card"|"upgrade", "node", "card"|"piece"|"artifact", "price"|"points"}],
  "summary": RunSession.summary()}
 ```
 `stats.json` in the same folder: `{"runs", "boss_wins", "runs_per_piece_set", "boss_wins_per_piece_set", "match_wins_per_piece_set", "match_losses_per_piece_set", "match_wins_per_deck_size"}`. `run_file_path`, `run_data()`, `load_stats()`, `stats_path()` for reading.

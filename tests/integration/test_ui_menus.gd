@@ -122,12 +122,12 @@ func test_roster_keyboard_chooses_the_square() -> void:
 	var cursor: Control = ui.screen()._cursor
 	assert_true(cursor.has_focus(), "Enter on a benched piece puts the cursor on the board")
 	var start: Vector2i = cursor.square
+	assert_eq(start.y, 0, "a knight starts on rank 1")
 	await _send_action(&"ui_right")
-	await _send_action(&"ui_up")
-	var target := start + Vector2i(1, 1)
+	var target := start + Vector2i(1, 0)
 	assert_eq(cursor.square, target, "arrows walk the deploy squares")
 	await _send_action(&"ui_up")
-	assert_eq(cursor.square, target, "the cursor stays on your deploy ranks")
+	assert_eq(cursor.square, target, "the cursor stays on squares the knight may start on")
 	await _send_action(&"ui_accept")
 	assert_not_null(ui.board().token(knight.uid), "Enter places the piece")
 	assert_eq(ui.board().token_square(knight.uid), target, "on the chosen square")

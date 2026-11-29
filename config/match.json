@@ -1,6 +1,9 @@
 {
   "board_size": 6,
   "deploy_rows": 2,
+  "pawn_rank": 1,
+  "piece_rank": 0,
+  "king_square": [2, 0],
   "target_score": 10,
   "deploy_budget": 12,
   "hand_size": 5,
