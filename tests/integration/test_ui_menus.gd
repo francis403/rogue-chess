@@ -4,13 +4,18 @@ extends GutTest
 ## feedback (a sound whenever the run's points change).
 
 const UiDriver := preload("res://tests/integration/ui_helpers/ui_driver.gd")
+const RunHelper := preload("res://tests/unit/run/run_test_helper.gd")
 
 var ui: UiDriver
 var _heard: Array[String] = []
+var _saved_pool_size: int
 
 
 func before_each() -> void:
 	ui = UiDriver.new(self, "menus")
+	# These tests script placements of specific starting pieces: every pool is the
+	# whole collection here (the 7-piece pool is covered by test_ui_deploy_pool.gd).
+	_saved_pool_size = RunHelper.set_pool_size(100)
 	await ui.start()
 	_heard.clear()
 	Sfx.played.connect(_on_played)
@@ -19,6 +24,7 @@ func before_each() -> void:
 func after_each() -> void:
 	Sfx.played.disconnect(_on_played)
 	await ui.stop()
+	RunHelper.set_pool_size(_saved_pool_size)
 
 
 func _on_played(id: String) -> void:

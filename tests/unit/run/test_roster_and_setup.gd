@@ -5,16 +5,19 @@ const Helper := preload("res://tests/unit/run/run_test_helper.gd")
 var dir: String
 var session: RunSession
 var _saved_easy: Dictionary
+var _saved_pool_size: int
 
 
 func before_each() -> void:
 	dir = Helper.temp_dir("roster")
 	session = Helper.started_session(dir)
 	_saved_easy = GameConfig.data("opponents")["easy"].duplicate()
+	_saved_pool_size = int(GameConfig.data("economy")["deploy_pool"]["size"])
 
 
 func after_each() -> void:
 	GameConfig.data("opponents")["easy"] = _saved_easy
+	Helper.set_pool_size(_saved_pool_size)
 	Helper.remove_dir(dir)
 
 
@@ -225,6 +228,7 @@ func test_invalid_roster_keeps_match_setup_phase() -> void:
 
 
 func test_roster_can_change_between_matches_and_upgrades_stay() -> void:
+	Helper.set_pool_size(100)  # deploys chosen pieces; after_each restores it
 	var knight := _pieces_of("knight")[0]
 	knight.upgrade = "range"
 	session.choose_node("L1")

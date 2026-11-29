@@ -1,7 +1,8 @@
 class_name ItemOverlay
 extends Control
 ## A modal list of cards or pieces over a dim scrim. Esc, the scrim or Close dismiss it.
-## With on_pick, clicking an item calls it and closes (the shop's card removal).
+## With on_pick, clicking an item calls it and closes (the shop's card removal,
+## coaching's piece removal).
 ## Keyboard: focus stays inside; arrows move between the items, whose details show
 ## in the line under the list (the tooltip's text); Enter picks; Esc or Close dismiss.
 ## Focus is the theme's brass ring around the item, for cards and piece rows alike.
@@ -205,8 +206,8 @@ static func count_badge(count: int) -> PanelContainer:
 	return badge
 
 
-func show_pieces(title: String, pieces: Array) -> void:
-	_header(title, "%d pieces · hover for details" % pieces.size())
+func show_pieces(title: String, pieces: Array, on_pick: Callable = Callable(), subtitle: String = "") -> void:
+	_header(title, subtitle if subtitle != "" else "%d pieces · hover for details" % pieces.size())
 	var groups := {}
 	for piece: PieceData in pieces:
 		var key := "%s|%s|%s" % [piece.type, piece.piece_set, piece.upgrade]
@@ -220,6 +221,14 @@ func show_pieces(title: String, pieces: Array) -> void:
 	for group: Array in groups.values():
 		var row := piece_row(group[0], group.size())
 		_make_inspectable(row)
+		if on_pick.is_valid():
+			var piece: PieceData = group[0]
+			row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			_make_pickable(row, func() -> void:
+				if _is_closing:
+					return
+				close()
+				on_pick.call(piece))
 		grid.add_child(row)
 	_body.add_child(_scrolling(grid))
 	_footer()
@@ -288,10 +297,12 @@ func _make_inspectable(item: Control) -> void:
 	_focus_targets.append(item)
 
 
-## Enter / Space on a focused pickable card picks it.
-func _make_pickable(view: CardView, pick: Callable) -> void:
+## Enter / Space on a focused pickable item picks it; so does a click on a piece
+## row (a CardView's click comes through its pressed signal).
+func _make_pickable(view: Control, pick: Callable) -> void:
 	view.gui_input.connect(func(event: InputEvent) -> void:
-		if event.is_action_pressed("ui_accept"):
+		var is_click: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+		if event.is_action_pressed("ui_accept") or (is_click and not view is CardView):
 			view.accept_event()
 			pick.call())
 

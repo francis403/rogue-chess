@@ -67,5 +67,15 @@ static func find_piece(session: RunSession, piece_type: String) -> PieceData:
 	return null
 
 
+## Sets economy.json deploy_pool.size and returns the old value. A huge size
+## makes every pool the whole collection, for tests that hand-pick specific pieces
+## (the pool itself is covered by test_deploy_pool.gd).
+static func set_pool_size(size: int) -> int:
+	var cfg: Dictionary = GameConfig.data("economy")["deploy_pool"]
+	var old := int(cfg["size"])
+	cfg["size"] = size
+	return old
+
+
 static func read_json(file_path: String) -> Variant:
 	return JSON.parse_string(FileAccess.get_file_as_string(file_path))

@@ -1,11 +1,12 @@
 extends Control
-## Shop: buy cards, pieces and artifacts (the Travel Throne, until you own it), remove one card. Sold and unaffordable states are shown
+## Shop: buy cards, pieces, piece upgrades (Called Up: always in your deploy pool, D81) and
+## artifacts (the Travel Throne, until you own it), remove one card. Sold and unaffordable states are shown
 ## in words on the button, not only by its colour.
 ## Feel: a purchase plays ui_purchase, pops "Bought …" on a plate over the bought
 ## item and floats the points spent up from just above it (clear of its glyph and
 ## cost coin), and the HUD points pop; a refusal
 ## plays ui_error and shakes the status line under the offers. Keyboard: Tab / arrows move between offers,
-## Enter buys, 1-9 jump to an offer's button (cards, pieces, artifacts, then card
+## Enter buys, 1-9 jump to an offer's button (cards, pieces, upgrades, artifacts, then card
 ## removal: screen reading order), Esc closes the card-removal chooser.
 ## Hierarchy: Buy is a standard (outlined) button; "Leave the shop" is the one
 ## filled primary action.
@@ -13,7 +14,7 @@ extends Control
 var _status: Label
 var _content: HBoxContainer
 var _leave: Button
-## Offer buttons in screen order (cards, pieces, artifacts, removal last): the 1-9
+## Offer buttons in screen order (cards, pieces, upgrades, artifacts, removal last): the 1-9
 ## keys and focus after a rebuild.
 var _offer_buttons: Array[Button] = []
 var _removal_column: Control
@@ -58,7 +59,12 @@ func _rebuild() -> void:
 	_offer_buttons.clear()
 	var offers := Game.run.shop_offers()
 	_content.add_child(_section("CARDS", _card_offers(offers["cards"])))
-	_content.add_child(_section("PIECES", _piece_offers(offers["pieces"])))
+	if offers["upgrades"].is_empty():
+		_content.add_child(_section("PIECES", _piece_offers(offers["pieces"])))
+	else:
+		# Upgrades go on your pieces, so they share the pieces' panel.
+		_content.add_child(_sections(["PIECES", _piece_offers(offers["pieces"]),
+			"UPGRADES", _upgrade_offers(offers["upgrades"])]))
 	if offers["artifacts"].is_empty():
 		_content.add_child(_section("SERVICES", _removal(offers, SERVICES_WIDTH)))
 	else:
@@ -130,6 +136,27 @@ func _piece_offers(offers: Array) -> VBoxContainer:
 		text.add_child(Ui.label(Ui.piece_name(piece.type), "Strong"))
 		text.add_child(Ui.label("%s · deploy %d" % [Ui.piece_set_name(piece.piece_set), piece.deploy_cost()], "Caption"))
 		text.add_child(_buy_button(offer, func() -> Dictionary: return Game.run.buy_piece(index), row))
+		row.add_child(text)
+		column.add_child(row)
+	return column
+
+
+## Like a piece offer: the collection piece it goes on, the upgrade's name and what it does, Buy.
+func _upgrade_offers(offers: Array) -> VBoxContainer:
+	var column := Ui.vbox(Metrics.M)
+	for index in offers.size():
+		var offer: Dictionary = offers[index]
+		var piece: PieceData = offer["piece"]
+		var row := Ui.hbox(Metrics.M)
+		row.tooltip_text = _details(offer)
+		var token := PieceToken.create(56, piece)
+		token.modulate.a = 0.45 if offer["sold"] else 1.0
+		row.add_child(token)
+		var text := Ui.vbox(Metrics.XS)
+		text.custom_minimum_size.x = 156
+		text.add_child(Ui.label("%s on your %s" % [offer["upgrade_name"], Ui.piece_name(piece.type).to_lower()], "Strong", Palette.BRASS))
+		text.add_child(Ui.wrapped(Ui.upgrade_desc("piece", offer["upgrade"]), "Caption", 156))
+		text.add_child(_buy_button(offer, func() -> Dictionary: return Game.run.buy_upgrade(index), row))
 		row.add_child(text)
 		column.add_child(row)
 	return column
@@ -211,6 +238,8 @@ static func _cant_afford(price: int) -> String:
 func _item_name(offer: Dictionary) -> String:
 	if offer.has("card"):
 		return offer["card"].display_name()
+	if offer.has("upgrade"):
+		return offer["upgrade_name"]
 	if offer.has("piece"):
 		return Ui.piece_name(offer["piece"].type)
 	return Ui.artifact_name(offer["id"])
@@ -220,6 +249,8 @@ func _item_name(offer: Dictionary) -> String:
 func _details(offer: Dictionary) -> String:
 	if offer.has("card"):
 		return Ui.card_tooltip(offer["card"])
+	if offer.has("upgrade"):
+		return "%s: %s\n%s" % [offer["upgrade_name"], Ui.upgrade_desc("piece", offer["upgrade"]), Ui.piece_tooltip(offer["piece"])]
 	if offer.has("piece"):
 		return Ui.piece_tooltip(offer["piece"])
 	return "%s\n%s" % [Ui.artifact_name(offer["id"]), Ui.artifact_desc(offer["id"])]

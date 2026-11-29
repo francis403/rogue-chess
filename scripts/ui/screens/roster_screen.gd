@@ -1,5 +1,5 @@
 extends Control
-## Match setup: pick pieces within the budget and place them on your two back ranks.
+## Match setup: pick pieces from this match's random pool (RunSession.deploy_pool()) within the budget and place them on your two back ranks.
 ## All validity comes from RunSession: validate_roster(), and allowed_deploy_squares()
 ## / deploy_square_error() for where each piece may start (D71–D77). Only legal
 ## free squares are highlighted; a click or drop anywhere else in the deploy zone
@@ -71,6 +71,7 @@ func _collection_panel() -> PanelContainer:
 	var column := Ui.vbox(12)
 	panel.add_child(column)
 	column.add_child(Ui.label("COLLECTION", "Eyebrow"))
+	column.add_child(Ui.wrapped(_pool_line(), "Caption", 210))
 	column.add_child(_king_legend())
 	# The list scrolls, and its window is cut to whole rows (no row cut in half;
 	# the scroll bar says there are more).
@@ -112,6 +113,13 @@ func _fit_list() -> void:
 	var step: float = maxf(first.size.y, first.get_combined_minimum_size().y) + LIST_GAP
 	var count := clampi(floori((holder.size.y - RING_ROOM * 2 + LIST_GAP) / step), 1, rows.size())
 	_list_scroll.offset_bottom = count * step - LIST_GAP + RING_ROOM * 2
+
+
+## How many non-king pieces of the collection were drawn into this match's pool (D78).
+func _pool_line() -> String:
+	var not_king := func(p: PieceData) -> bool: return p.type != "king"
+	return "Pool: %d of %d pieces drawn this match" % [
+		Game.run.deploy_pool().filter(not_king).size(), Game.run.collection.filter(not_king).size()]
 
 
 ## Explains the star badge on the king and the dimmed tokens of placed pieces.
@@ -299,7 +307,7 @@ func _refresh_list() -> void:
 	var focused := (get_viewport().gui_get_focus_owner() if is_inside_tree() else null) as RosterRow
 	var focus_visible := focused != null and focused.has_focus(true)
 	Ui.clear(_list)
-	var pieces := Game.run.collection.duplicate()
+	var pieces := Game.run.deploy_pool()
 	pieces.sort_custom(func(a: PieceData, b: PieceData) -> bool: return a.deploy_cost() > b.deploy_cost())
 	var has_stack := false
 	for piece: PieceData in pieces:
@@ -332,7 +340,7 @@ func _piece_row(piece: PieceData) -> RosterRow:
 ## Every unupgraded pawn in one row (D76). Its piece is the next benched one, so a
 ## click, a drag or Enter takes that pawn; null once they are all on the board.
 func _stack_row() -> RosterRow:
-	var pawns := Game.run.collection.filter(_is_stack_pawn)
+	var pawns := Game.run.deploy_pool().filter(_is_stack_pawn)
 	var benched := pawns.filter(func(pawn: PieceData) -> bool: return _square_of(pawn) == BoardView.NO_SQUARE)
 	# A carried stack pawn stays the stack's piece (so the row stays chosen and a
 	# click puts it back), else the next benched one.

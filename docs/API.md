@@ -202,12 +202,15 @@ Starting collection = `economy.json: starting_collection` in the chosen set. Sta
 A roster is `Array` of `{"piece": PieceData, "square": Vector2i}`.
 
 - `deploy_budget() -> int` (12).
+- `deploy_pool() -> Array[PieceData]` — the pieces that may be deployed (D78, spec [random-piece-pool](specs/random-piece-pool.md)). In MATCH_SETUP: the king + the pool `choose_node()` drew (real collection pieces, collection order); in other phases the whole collection.
+- `pool_size() -> int` — N = `economy.json: deploy_pool.size` (7, ≥ 1), non-king pieces per pool (D79). Draw: guaranteed pieces, then weighted draws without replacement with the pool RNG (seeded from the run seed, D80) until N; a smaller deck gives all of it.
+- `draw_weight(piece) -> float` — the one draw-weight hook (D82): 1.0 × the upgrade's `draw_weight` × each owned artifact's `draw_weights[type]`; ≤ 0 never drawn. `is_guaranteed(piece) -> bool` — holds `guaranteed` (Called Up, D81).
 - `king_square() -> Vector2i` — `match.json: king_square` ((2, 0) = c1), where the king starts without the Travel Throne (D72).
 - `has_free_king() -> bool` — `artifacts` has `free_king` (Travel Throne, D73).
 - `allowed_deploy_squares(piece: PieceData) -> Array[Vector2i]` — the squares the piece may start on, ignoring occupancy (D71–D73): a pawn (upgraded or not) every square of rank `match.json: pawn_rank` (1), any other non-king piece every square of rank `piece_rank` (0), the king `[king_square()]`, or every square of ranks 0..`deploy_rows - 1` with the Travel Throne.
 - `deploy_square_error(piece: PieceData, square: Vector2i) -> String` — "" if `allowed_deploy_squares(piece)` has the square, else the player-facing reason in board ranks 1–6 (D77): "Pawns can only start on rank 2", "Your rook can only start on rank 1", "Your king starts on c1. The Travel Throne (shop) lets you move it", with the artifact "Your king can only start on ranks 1-2".
-- `default_roster() -> Array[Dictionary]` — the "Auto" button (D74): the king on `king_square()` (also with the Travel Throne), up to `economy.json: default_roster.pawns` pawns (upgraded first) on the pawn rank centre-out, then the highest `deploy_cost()` pieces that still fit the budget (upgraded first on ties) on the piece rank's free squares centre-out. Nothing overflows to the other rank. Always valid.
-- `validate_roster(roster) -> {ok, error, cost}` — pieces must be in the collection (matched by uid), no duplicates, squares with x 0..5 and y 0..1, each on a square `deploy_square_error()` allows (its text is the error), squares unique, king present (free), total `deploy_cost()` ≤ budget (Deploy −1 and Fire −1 included). `cost` only on success.
+- `default_roster() -> Array[Dictionary]` — the "Auto" button (D74), from `deploy_pool()` only: the king on `king_square()` (also with the Travel Throne), up to `economy.json: default_roster.pawns` pawns (upgraded first) on the pawn rank centre-out, then the highest `deploy_cost()` pieces that still fit the budget (upgraded first on ties) on the piece rank's free squares centre-out. Nothing overflows to the other rank. Always valid.
+- `validate_roster(roster) -> {ok, error, cost}` — pieces must be in the collection (matched by uid) and in `deploy_pool()` ("Your knight is not in this match's pool"), no duplicates, squares with x 0..5 and y 0..1, each on a square `deploy_square_error()` allows (its text is the error), squares unique, king present (free), total `deploy_cost()` ≤ budget (Deploy −1 and Fire −1 included). `cost` only on success.
 - `match_holes() -> Array[Vector2i]` — the holes rolled by `choose_node()` for the coming match ([] without Sinkholes on either side, and outside MATCH_SETUP), for drawing on the setup board.
 - `build_match_setup(roster) -> Dictionary` (MATCH_SETUP only; moves to MATCH). On failure returns `{"ok": false, "error": ...}` and stays in MATCH_SETUP; on success (no `ok` key):
 
@@ -236,16 +239,19 @@ Only `winner` is required. Effects: pieces in `shields_consumed` that still have
 
 ### Shop (SHOP → MAP)
 
-- `shop_offers() -> {"cards": [{"card": CardData, "price": int, "sold": bool}], "pieces": [{"piece": PieceData, "price": int, "sold": bool}], "artifacts": [{"id": String, "price": int, "sold": bool}], "remove_price": int, "removes_left": int}` — generated once on entering the shop (3 distinct cards from `shop.card_pool` priced by rarity — the only source of Scout cards, D70 — 2 distinct pieces in the run's set priced from `piece_prices`, and every `shop.artifact_pool` id the player doesn't own, priced from `artifact_prices`: the Travel Throne, 3, D73).
+- `shop_offers() -> {"cards": [{"card": CardData, "price": int, "sold": bool}], "pieces": [{"piece": PieceData, "price": int, "sold": bool}], "artifacts": [{"id": String, "price": int, "sold": bool}], "upgrades": [{"piece": PieceData, "upgrade": String, "upgrade_name": String, "price": int, "sold": bool}], "remove_price": int, "removes_left": int}` — generated once on entering the shop (3 distinct cards from `shop.card_pool` priced by rarity — the only source of Scout cards, D70 — 2 distinct pieces in the run's set priced from `piece_prices`, every `shop.artifact_pool` id the player doesn't own, priced from `artifact_prices`: the Travel Throne, 3, D73, and `shop.upgrade_offers` (1) shop-only piece upgrades from `shop.upgrade_pool` on distinct random unupgraded non-king collection pieces, priced from `upgrades.json`: Called Up, 3, D81).
 - `buy_card(index)`, `buy_piece(index)`, `buy_artifact(index)` — each offer once; refused with "Not enough points ..." when short. A bought piece does not add a card (D34). A bought artifact joins `artifacts` for the rest of the run (refused with "You already own the ..." if it is owned); logged as `purchase_artifact` `{node, artifact, price}`.
+- `buy_upgrade(index)` — puts the offer's upgrade on its (real) collection piece; refused when sold, short of points, or the piece already has an upgrade or left the collection. Logged as `purchase_upgrade` `{node, piece, price}`.
 - `remove_card(card_uid)` — `removes_per_visit` (1) per shop, price `remove_price`, refused when the deck would drop below `min_deck_size` (4) or the card is the last Move card (D53).
 - `leave_shop()`.
 
 ### Coaching (COACHING → MAP)
 
-- `coaching_offers() -> [{"kind": "card"|"piece", "item": CardData|PieceData (the real deck card / collection piece), "upgrade": String, "upgrade_name": String, "price": int, "state": "open"|"accepted"|"declined"}]` — generated once on entering: up to 3 deck cards then up to 3 collection pieces that have no upgrade (fewer if fewer are eligible, D21), each with a uniformly random upgrade of its kind; price from `upgrades.json`.
+- `coaching_offers() -> [{"kind": "card"|"piece", "item": CardData|PieceData (the real deck card / collection piece), "upgrade": String, "upgrade_name": String, "price": int, "state": "open"|"accepted"|"declined"}]` — generated once on entering: up to 3 deck cards then up to 3 collection pieces that have no upgrade (fewer if fewer are eligible, D21), each with a uniformly random upgrade of its kind (never a `shop_only` one, D81); price from `upgrades.json`.
 - `accept_coaching(index)` — pays and applies the upgrade; refused if not open, not affordable, or the item already has an upgrade (max one per item).
 - `decline_coaching(index)` — closes that offer.
+- `coaching_removal() -> {"price": int, "removes_left": int, "min_pieces": int}` (`{}` outside COACHING) — `coaching.piece_remove_price` (1), `piece_removes_per_visit` (1), `deploy_pool.min_pieces` (4).
+- `remove_piece(piece_uid)` — takes the piece out of the collection for good (D83); refused for the king, below `min_pieces` non-king pieces, with no removals left or short of points. Closes an open coaching offer for that piece. Logged as `remove_piece` `{node, piece, price}`.
 - `leave_coaching()` — open offers may be left undecided.
 
 ### Run end (RUN_END)
