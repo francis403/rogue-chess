@@ -19,6 +19,8 @@ static func reason_text(reason: String, player_won: bool) -> String:
 			return "The opponent had no legal move." if player_won else "You had no legal move."
 		"turn_limit":
 			return "Turn limit reached with the higher score." if player_won else "Turn limit reached; ties go to the opponent."
+		"debug":
+			return "Won with the debug menu." if player_won else "Lost with the debug menu."
 	return reason
 
 

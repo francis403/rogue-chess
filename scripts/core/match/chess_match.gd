@@ -368,6 +368,17 @@ func end_turn() -> Array[Dictionary]:
 	return events
 
 
+## Debug only (the Shift+P debug menu): ends the match now with `side` as the
+## winner, reason "debug". Scores and captures stay as they are.
+func debug_win(side: int) -> Array[Dictionary]:
+	if _is_over:
+		return [_error_event("match_over")]
+	var events: Array[Dictionary] = []
+	_clear_pending_escape()
+	_end_match(side, "debug", events)
+	return events
+
+
 ## Deep copy for AI search. Cards and PieceData are shared (both read-only here).
 func clone() -> ChessMatch:
 	var copy := ChessMatch.new()

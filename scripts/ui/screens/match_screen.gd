@@ -399,6 +399,19 @@ func _on_square_hovered(square: Vector2i) -> void:
 		_card_views[i].is_highlighted = not play.is_empty() and play["card_index"] == i
 
 
+## Debug menu (Shift+P): the player wins the match now, then the usual match-over
+## panel shows. "" on success, otherwise why it can't happen yet.
+func debug_win() -> String:
+	if game.is_over():
+		return "The match is already over"
+	if _is_busy:
+		return "Wait until the current action finishes"
+	_selected_card = -1
+	_selected_from = NO_SQUARE
+	await _run(game.debug_win(PLAYER))
+	return ""
+
+
 func _can_act() -> bool:
 	return not _is_busy and _view.is_player_turn()
 
