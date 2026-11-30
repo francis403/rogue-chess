@@ -174,7 +174,7 @@ func test_scout_is_sold_in_the_shop_only() -> void:
 func test_travel_throne_is_offered_at_its_config_price() -> void:
 	var price := int(GameConfig.data("economy")["shop"]["artifact_prices"]["free_king"])
 	assert_eq(price, 3)
-	assert_eq(session.shop_offers()["artifacts"], [{"id": "free_king", "price": price, "sold": false}])
+	assert_eq(session.shop_offers()["artifacts"][0], {"id": "free_king", "price": price, "sold": false})
 
 
 func test_travel_throne_needs_enough_points() -> void:
@@ -210,7 +210,8 @@ func test_owned_artifact_is_not_offered_at_the_next_shop() -> void:
 	owned_run.artifacts.append("free_king")
 	Helper.win_and_skip(owned_run, "L1")
 	owned_run.choose_node("L2")
-	assert_eq(owned_run.shop_offers()["artifacts"], [])
+	var ids: Array = owned_run.shop_offers()["artifacts"].map(func(o: Dictionary) -> String: return o["id"])
+	assert_eq(ids, ["deep_bench"], "only the artifact not owned yet")
 
 
 func test_owning_the_artifact_already_refuses_the_offer() -> void:

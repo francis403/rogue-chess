@@ -1,5 +1,5 @@
 extends GutTest
-## The random deploy pool (docs/specs/random-piece-pool.md, D78–D85).
+## The random deploy pool (docs/specs/random-piece-pool.md, D78–D87).
 
 const Helper := preload("res://tests/unit/run/run_test_helper.gd")
 
@@ -56,7 +56,7 @@ func _trim_collection_to(run: RunSession, non_king: int) -> void:
 
 func test_pool_size_comes_from_the_config() -> void:
 	assert_eq(session.pool_size(), int(_saved_pool_cfg["size"]))
-	assert_eq(session.pool_size(), 7, "7 pieces + the king (D79)")
+	assert_eq(session.pool_size(), 8, "8 pieces + the king (D79)")
 	GameConfig.data("economy")["deploy_pool"]["size"] = 0
 	assert_eq(session.pool_size(), 1, "a size below 1 counts as 1")
 
@@ -240,6 +240,52 @@ func test_more_guaranteed_pieces_than_n_are_all_in_the_pool() -> void:
 	for piece in guaranteed:
 		assert_true(session.deploy_pool().has(piece))
 	assert_eq(_drawn().size(), guaranteed.size(), "only the guaranteed ones, past N")
+
+
+func test_shop_never_offers_the_guarantee_on_a_pawn() -> void:
+	var offered_types := {}
+	for seed_value in range(1, 31):
+		var run := _big_deck_session(seed_value)
+		Helper.win_and_skip(run, "L1")
+		run.choose_node("L2")
+		var offers: Array = run.shop_offers()["upgrades"]
+		assert_eq(offers.size(), 1, "seed %d: a non-pawn is always available" % seed_value)
+		assert_ne(offers[0]["piece"].type, "pawn", "seed %d" % seed_value)
+		offered_types[offers[0]["piece"].type] = true
+	for piece_type in ["queen", "rook", "bishop", "knight"]:
+		assert_true(offered_types.has(piece_type), "%s can be called up" % piece_type)
+
+
+func test_a_deck_of_only_pawns_gets_no_guarantee_offer() -> void:
+	session.collection = session.collection.filter(func(p: PieceData) -> bool: return p.type in ["king", "pawn"])
+	Helper.win_and_skip(session, "L1")
+	session.choose_node("L2")
+	assert_eq(session.shop_offers()["upgrades"], [])
+
+
+func test_deep_bench_adds_three_pieces_to_every_pool() -> void:
+	var base := session.pool_size()
+	session.artifacts.append("deep_bench")
+	assert_eq(session.pool_size(), base + 3)
+	session.choose_node("L1")
+	assert_eq(_drawn().size(), base + 3, "11 pieces + the king")
+
+
+func test_deep_bench_is_sold_in_the_shop() -> void:
+	Helper.win_and_skip(session, "L1")
+	session.choose_node("L2")
+	var offers: Array = session.shop_offers()["artifacts"]
+	var index := offers.find_custom(func(o: Dictionary) -> bool: return o["id"] == "deep_bench")
+	assert_ne(index, -1)
+	assert_eq(offers[index]["price"], int(GameConfig.data("economy")["shop"]["artifact_prices"]["deep_bench"]))
+	session.points = 10
+	var base := session.pool_size()
+	assert_true(session.buy_artifact(index)["ok"])
+	assert_has(session.artifacts, "deep_bench")
+	assert_eq(session.pool_size(), base + 3)
+	session.leave_shop()
+	session.choose_node("L3")
+	assert_eq(_drawn().size(), base + 3, "later pools are bigger")
 
 
 func test_buy_upgrade_refusals() -> void:

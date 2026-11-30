@@ -1,6 +1,6 @@
 # Feature plan — random piece pool (deck-based deployment), 2026-11-29
 
-Source: Miro board "TODO: IDEA FOR new Piece POOL" + its "Clarifications 2026-11-29" sticky. Spec: [specs/random-piece-pool.md](specs/random-piece-pool.md). Decisions D78–D85 in [DECISIONS.md](DECISIONS.md).
+Source: Miro board "TODO: IDEA FOR new Piece POOL" + its "Clarifications 2026-11-29" sticky. Spec: [specs/random-piece-pool.md](specs/random-piece-pool.md). Decisions D78–D87 in [DECISIONS.md](DECISIONS.md).
 
 ## Conventions and related code (explored once)
 - Godot 4.7, GDScript, tabs, typed vars, `##` doc comments. Pure logic in `scripts/core/` (RefCounted, no nodes); UI in `scripts/ui/` + `scenes/`. Every number lives in `config/*.json` (read via `GameConfig.value/data`), never hard-coded.
@@ -20,7 +20,7 @@ Source: Miro board "TODO: IDEA FOR new Piece POOL" + its "Clarifications 2026-11
 | T4 | Independent review of the diff against the criteria below | Reviewer | T1–T3 | none (read only) |
 
 ## Acceptance criteria
-- A1. At MATCH_SETUP the player gets a pool: the king + N non-king pieces drawn from `collection` without replacement, N = `economy.json: deploy_pool.size` = 7 (≥ 1; changed on request from "deploy points + buffer", so N is no longer above the 12 deploy points). Same seed → same pool.
+- A1. At MATCH_SETUP the player gets a pool: the king + N non-king pieces drawn from `collection` without replacement, N = `economy.json: deploy_pool.size` = 8, + 3 with the Deep Bench artifact (≥ 1; changed on request from "deploy points + buffer", so N is no longer above the 12 deploy points). Same seed → same pool.
 - A2. Only pool pieces can be deployed (`validate_roster`, `default_roster`, setup UI, sim bot). Deploy costs unchanged; the match plays as before.
 - A3. Collection changes (shop buy, coaching removal) show up in later pools.
 - A4. A piece with the shop's "guaranteed" upgrade is in every pool while it holds it (even beyond N). Coaching removal takes a piece out of the collection (never the king, never below the minimum).

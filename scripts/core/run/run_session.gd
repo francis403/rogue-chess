@@ -180,9 +180,14 @@ func deploy_pool() -> Array[PieceData]:
 	return pool
 
 
-## N, the number of non-king pieces drawn into each pool (D79): economy.json deploy_pool.size, at least 1.
+## N, the number of non-king pieces drawn into each pool (D79): economy.json deploy_pool.size,
+## plus every owned artifact's `pool_bonus` (Deep Bench, D87), at least 1.
 func pool_size() -> int:
-	return maxi(int(GameConfig.data("economy")["deploy_pool"]["size"]), 1)
+	var size := int(GameConfig.data("economy")["deploy_pool"]["size"])
+	var artifacts_cfg: Dictionary = GameConfig.data("artifacts")["artifacts"]
+	for artifact_id in artifacts:
+		size += int(artifacts_cfg[artifact_id].get("pool_bonus", 0))
+	return maxi(size, 1)
 
 
 ## True while the piece holds an upgrade that puts it in every pool (D81).
@@ -833,9 +838,11 @@ func _generate_shop() -> void:
 		if not artifacts.has(artifact_id):
 			artifact_offers.append({"id": artifact_id, "price": int(shop_cfg["artifact_prices"][artifact_id]), "sold": false})
 	var upgrade_offers: Array[Dictionary] = []
-	var plain := collection.filter(func(p: PieceData) -> bool: return p.type != "king" and p.upgrade == "")
-	var upgrade_ids: Array = shop_cfg["upgrade_pool"]
-	for piece in _pick_distinct(plain, int(shop_cfg["upgrade_offers"]) if not upgrade_ids.is_empty() else 0):
+	var shop_upgrades: Array = shop_cfg["upgrade_pool"]
+	var plain := collection.filter(func(p: PieceData) -> bool:
+		return p.type != "king" and p.upgrade == "" and not _upgrades_for(p, shop_upgrades).is_empty())
+	for piece in _pick_distinct(plain, int(shop_cfg["upgrade_offers"])):
+		var upgrade_ids := _upgrades_for(piece, shop_upgrades)
 		var upgrade_id: String = upgrade_ids[_rng.randi_range(0, upgrade_ids.size() - 1)]
 		var upgrade_cfg: Dictionary = GameConfig.data("upgrades")["piece"][upgrade_id]
 		upgrade_offers.append({"piece": piece, "upgrade": upgrade_id, "upgrade_name": upgrade_cfg["name"],
@@ -870,6 +877,13 @@ func _generate_coaching() -> void:
 	for piece in _pick_distinct(pieces, int(coaching_cfg["piece_offers"])):
 		_coaching.append(_coaching_offer("piece", piece))
 	_piece_removes_left = int(coaching_cfg["piece_removes_per_visit"])
+
+
+## The ids in `upgrade_ids` the piece may take: its type is not in the upgrade's `not_for`
+## (Called Up skips pawns, D86).
+func _upgrades_for(piece: PieceData, upgrade_ids: Array) -> Array:
+	var upgrades_cfg: Dictionary = GameConfig.data("upgrades")["piece"]
+	return upgrade_ids.filter(func(id: String) -> bool: return not piece.type in upgrades_cfg[id].get("not_for", []))
 
 
 func _coaching_offer(kind: String, item: RefCounted) -> Dictionary:

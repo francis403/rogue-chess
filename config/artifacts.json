@@ -8,6 +8,7 @@
 	"holes":         { "name": "Sinkholes",      "desc": "2-4 holes appear in the middle rows. Only knights can jump over them.", "min": 2, "max": 4 },
 	"exploding":     { "name": "Powder Keg",     "desc": "Pieces you capture explode, also capturing every adjacent piece (yours too). No chain reactions." },
 	"foresight":     { "name": "Deep Vision",   "desc": "See 1 more opponent card each hand. The opponent gets +1 point whenever one of your pieces is captured.", "amount": 1, "penalty": 1 },
-	"free_king":     { "name": "Travel Throne", "desc": "Your king may start on any free square of your back two ranks instead of c1." }
+	"free_king":     { "name": "Travel Throne", "desc": "Your king may start on any free square of your back two ranks instead of c1." },
+	"deep_bench":    { "name": "Deep Bench",    "desc": "+3 pieces in your deploy pool every match.", "pool_bonus": 3 }
   }
 }
