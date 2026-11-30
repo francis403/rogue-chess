@@ -1,9 +1,12 @@
 extends Control
 ## Coaching: each offer is one upgrade for one card or piece. Accept (pay) or decline each.
+## A "Remove a piece" service takes one non-king piece out of the collection for good
+## (D83), picked in an ItemOverlay like the shop's card removal. It is one row under
+## the offers (a seventh panel would push Leave off a 720p window).
 ## Feel: accepting plays ui_confirm and the offer glows brass; declining plays
 ## ui_cancel and the offer sinks (darker face, faint border, the item art dims;
 ## its text keeps AA contrast); a refusal plays ui_error. Keyboard: Tab / arrows move, Enter presses,
-## 1-9 jump to an offer's Accept button.
+## 1-9 jump to an offer's Accept button (the removal last).
 ## Hierarchy: Accept is a standard (outlined) button, Decline a quiet one, and
 ## "Leave coaching" the one filled primary action. Items show at full card size
 ## (names ≥ 12 px); a declined card sinks like an unplayable one (hollow coin,
@@ -11,6 +14,7 @@ extends Control
 
 var _status: Label
 var _grid: GridContainer
+var _service: HBoxContainer
 var _leave: Button
 var _panels: Array[PanelContainer] = []
 ## First button of each offer (Accept while open), for the 1-9 keys and focus after a rebuild.
@@ -27,6 +31,8 @@ func _ready() -> void:
 	_grid.add_theme_constant_override("h_separation", Metrics.L)
 	_grid.add_theme_constant_override("v_separation", Metrics.L)
 	block.add_child(Ui.centered(_grid))
+	_service = Ui.hbox(Metrics.M)
+	block.add_child(Ui.centered(_service))
 	_status = Ui.status_label()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	block.add_child(_status)
@@ -58,6 +64,7 @@ func _rebuild() -> void:
 		var panel := _offer_panel(offers[index], index)
 		_grid.add_child(panel)
 		_panels.append(panel)
+	_fill_removal()
 	A11y.focus_all(self)
 
 
@@ -136,6 +143,48 @@ func _offer_panel(offer: Dictionary, index: int) -> PanelContainer:
 	_offer_buttons.append(first_button)
 	column.add_child(buttons)
 	return panel
+
+
+func _fill_removal() -> void:
+	Ui.clear(_service)
+	var removal := Game.run.coaching_removal()
+	var price: int = removal["price"]
+	_service.tooltip_text = "Take one piece out of your collection for good, so it is never drawn into a deploy pool again. Never your king; you keep at least %d other pieces." % removal["min_pieces"]
+	var title := Ui.label("Remove a piece", "Strong", Palette.BRASS)
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_service.add_child(title)
+	var detail := Ui.label("Never drawn again · %d left this visit" % removal["removes_left"], "Caption")
+	detail.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_service.add_child(detail)
+	var button := Ui.button("Choose a piece · %d pt" % price, "Button")
+	Ui.fix_width(button, [button.text, "Done for this visit", "At the minimum", Ui.need_points(price)])
+	var others := Game.run.collection.filter(func(p: PieceData) -> bool: return p.type != "king").size()
+	button.tooltip_text = "Pick one piece to remove from your collection for good (%d pt). Esc cancels." % price
+	if removal["removes_left"] <= 0:
+		button.text = "Done for this visit"
+		button.disabled = true
+	elif others <= int(removal["min_pieces"]):
+		button.text = "At the minimum"
+		button.disabled = true
+		button.tooltip_text = "You can't have fewer than %d pieces besides the king" % removal["min_pieces"]
+	elif Game.run.points < price:
+		button.text = Ui.need_points(price)
+		button.disabled = true
+		button.tooltip_text = "Not enough points: you have %d, it costs %d" % [Game.run.points, price]
+	var index := _offer_buttons.size()
+	button.pressed.connect(func() -> void: _open_removal(index))
+	_service.add_child(button)
+	_offer_buttons.append(button)
+
+
+## The chooser of every non-king collection piece; `index` is the removal's slot in _offer_buttons.
+func _open_removal(index: int) -> void:
+	var overlay := ItemOverlay.new()
+	add_child(overlay)
+	var pieces := Game.run.collection.filter(func(p: PieceData) -> bool: return p.type != "king")
+	overlay.show_pieces("Remove a piece", pieces, func(piece: PieceData) -> void:
+		_apply(Game.run.remove_piece(piece.uid), "Removed a %s" % Ui.piece_name(piece.type).to_lower(), index),
+		"Click a piece (or pick it with the arrows and Enter) to remove it from your collection · Esc cancels")
 
 
 ## One press per button: a second press in the same frame is ignored.

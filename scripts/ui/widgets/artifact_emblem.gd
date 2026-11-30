@@ -3,7 +3,8 @@ extends Control
 ## An artifact's medallion, drawn in code like the piece tokens: a brass coin with
 ## a dark rim and a simple ink drawing (Espresso a cup, Trophy Case a trophy,
 ## Sinkholes a board with holes, Powder Keg a bomb, foresight a glass ball on
-## its stand, Travel Throne a crown over a two-way arrow). Unknown ids get a "?".
+## its stand, Travel Throne a crown over a two-way arrow, Deep Bench three pieces
+## under a plus). Unknown ids get a "?".
 ## `is_dim` draws it unlit (not chosen): a dark coin with brass ink.
 
 var artifact_id: String = ""
@@ -47,6 +48,8 @@ func _draw() -> void:
 			_foresight(centre, unit, ink, face)
 		"free_king":
 			_free_king(centre, unit, ink, face)
+		"deep_bench":
+			_deep_bench(centre, unit, ink)
 		_:
 			var font := UiFonts.serif_bold()
 			var font_size := int(radius)
@@ -124,6 +127,19 @@ func _foresight(c: Vector2, u: float, ink: Color, face: Color) -> void:
 	for i in 4:
 		var reach := Vector2.from_angle(TAU * i / 8.0) * u * (0.28 if i % 2 == 0 else 0.16)
 		draw_line(spark - reach, spark + reach, ink, maxf(u * 0.09, 1.2), true)
+
+
+## Three small pieces side by side under a plus: more pieces in the pool.
+func _deep_bench(c: Vector2, u: float, ink: Color) -> void:
+	var stroke := maxf(u * 0.18, 1.5)
+	var plus := c + Vector2(0, -u * 0.7)
+	draw_line(plus - Vector2(u * 0.35, 0), plus + Vector2(u * 0.35, 0), ink, stroke, true)
+	draw_line(plus - Vector2(0, u * 0.35), plus + Vector2(0, u * 0.35), ink, stroke, true)
+	for x: float in [-0.7, 0.0, 0.7]:
+		var base := c + Vector2(u * x, u * 0.95)
+		draw_circle(base + Vector2(0, -u * 0.7), u * 0.2, ink)
+		_quad(base + Vector2(-u * 0.12, -u * 0.55), base + Vector2(u * 0.12, -u * 0.55),
+			base + Vector2(u * 0.28, 0), base + Vector2(-u * 0.28, 0), ink)
 
 
 ## A three-pointed crown over a two-headed arrow: the king may move.

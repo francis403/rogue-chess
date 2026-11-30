@@ -3,13 +3,16 @@ extends GutTest
 const Helper := preload("res://tests/unit/run/run_test_helper.gd")
 
 var dir: String
+var _saved_pool_size: int
 
 
 func before_each() -> void:
 	dir = Helper.temp_dir("logger")
+	_saved_pool_size = Helper.set_pool_size(100)  # the logged run deploys chosen pieces
 
 
 func after_each() -> void:
+	Helper.set_pool_size(_saved_pool_size)
 	Helper.remove_dir(dir)
 
 

@@ -4,6 +4,7 @@ extends GutTest
 ## -> run end with the Fire unlock -> "Start new run" -> set select with a fresh run.
 
 const UiDriver := preload("res://tests/integration/ui_helpers/ui_driver.gd")
+const RunHelper := preload("res://tests/unit/run/run_test_helper.gd")
 const REAL_META_PATH := "user://meta.json"
 ## The opponents are weakened to random play (UiDriver.weaken_opponents) so the
 ## depth-2 player brain reliably wins the run; the real AI is driven through the UI
@@ -18,14 +19,19 @@ const RUN_SEEDS := [5, 8, 1, 7, 2, 3]
 const ROUTE := ["L1", "L2", "L3", "L4", "L5", "L6", "BOSS"]
 
 var ui: UiDriver
+var _saved_pool_size: int
 
 
 func before_each() -> void:
 	ui = UiDriver.new(self, "full_run")
+	# These tests script placements of specific starting pieces: every pool is the
+	# whole collection here (the 7-piece pool is covered by test_ui_deploy_pool.gd).
+	_saved_pool_size = RunHelper.set_pool_size(100)
 
 
 func after_each() -> void:
 	await ui.stop()
+	RunHelper.set_pool_size(_saved_pool_size)
 
 
 func test_first_run_end_to_end_through_the_ui() -> void:

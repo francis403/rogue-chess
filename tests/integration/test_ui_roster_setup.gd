@@ -5,13 +5,18 @@ extends GutTest
 ## Throne, Sinkholes drawn before placement, and the Travel Throne in the shop.
 
 const UiDriver := preload("res://tests/integration/ui_helpers/ui_driver.gd")
+const RunHelper := preload("res://tests/unit/run/run_test_helper.gd")
 
 var ui: UiDriver
 var _heard: Array[String] = []
+var _saved_pool_size: int
 
 
 func before_each() -> void:
 	ui = UiDriver.new(self, "roster_setup")
+	# These tests script placements of specific starting pieces: every pool is the
+	# whole collection here (the 7-piece pool is covered by test_ui_deploy_pool.gd).
+	_saved_pool_size = RunHelper.set_pool_size(100)
 	await ui.start()
 	_heard.clear()
 	Sfx.played.connect(_on_played)
@@ -20,6 +25,7 @@ func before_each() -> void:
 func after_each() -> void:
 	Sfx.played.disconnect(_on_played)
 	await ui.stop()
+	RunHelper.set_pool_size(_saved_pool_size)
 
 
 func _on_played(id: String) -> void:
@@ -381,7 +387,9 @@ func test_shop_sells_the_travel_throne() -> void:
 	assert_eq(buy.text, "Buy · 3 pt")
 	var keys: Array = ui.screen()._offer_buttons
 	var offers := Game.run.shop_offers()
-	assert_eq(keys.find(buy), offers["cards"].size() + offers["pieces"].size(), "the artifact's number key comes after the cards and pieces")
+	# Upgrade offers (Called Up, random-piece-pool spec) sit between pieces and artifacts.
+	assert_eq(keys.find(buy), offers["cards"].size() + offers["pieces"].size() + offers["upgrades"].size(),
+		"the artifact's number key comes after the cards, pieces and upgrades")
 	assert_true(keys[-1].text.begins_with("Choose a card"), "card removal stays the last offer key")
 	assert_true(ui.press(buy))
 	await ui.frames(2)

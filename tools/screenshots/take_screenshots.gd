@@ -302,11 +302,14 @@ func _setup_rules_run() -> void:
 	Game.new_run(11)
 	Game.run.choose_piece_set("standard")
 	_skip_artifacts()
-	for piece: PieceData in Game.run.collection:
+	var chosen := Game.run.choose_node("L1")
+	assert(chosen["ok"], chosen["error"])
+	# A pawn of this match's pool, so the upgraded row is on the setup screen.
+	for piece: PieceData in Game.run.deploy_pool():
 		if piece.type == "pawn":
 			piece.upgrade = "range"  # as if coached: it leaves the stack for its own row
 			break
-	_go("L1")
+	Game.show_phase()
 	await _stage.wait(ShotStage.SETTLE)
 	_screen()._bench_all()
 	_stack_row().pressed.emit()

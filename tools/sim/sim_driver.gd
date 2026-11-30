@@ -15,6 +15,7 @@ const SHOP_BUY_CHANCE := 0.6
 const SHOP_REMOVE_CHANCE := 0.4
 const COACHING_ACCEPT_CHANCE := 0.7
 const COACHING_DECLINE_CHANCE := 0.5
+const COACHING_REMOVE_PIECE_CHANCE := 0.3
 const PLAYER_SKIP_CHANCE := 0.02
 const RANDOM_ESCAPE_CHANCE := 0.15
 const NO_SQUARE := Vector2i(-1, -1)
@@ -33,6 +34,7 @@ var meta: MetaStore
 var failures: Array[String] = []
 var stats := {
 	"runs": 0, "runs_won": 0, "boss_reached": 0, "fire_runs": 0, "artifact_runs": 0, "artifacts_bought": 0,
+	"pools": 0, "pool_pieces": 0, "upgrades_bought": 0, "pieces_removed": 0,
 	"matches": 0, "match_rounds": 0, "match_actions": 0, "matches_by_opponent": {}, "match_reasons": {},
 	"checks": 0, "checks_without_escape": 0, "escapes": 0, "escapes_declined": 0,
 	"run_msec": 0, "decisions_by_depth": {}, "decision_usec_by_depth": {}, "max_decision_usec_by_depth": {},
@@ -188,13 +190,13 @@ func _play_match_node(session: RunSession, profile: Dictionary) -> bool:
 	return _ok(session.finish_match(result), "finish_match")
 
 
-## The king plus a random affordable subset of the collection, each on a random free
+## The king plus a random affordable subset of the match's pool (D78), each on a random free
 ## square it is allowed on (D71–D73: the king's is king_square() without the Travel Throne).
 func _random_roster(session: RunSession) -> Array[Dictionary]:
 	var taken: Array[Vector2i] = []
 	var others: Array = []
 	var roster: Array[Dictionary] = []
-	for piece in session.collection:
+	for piece in session.deploy_pool():
 		if piece.type == "king":
 			taken.append(_random_free_square(session.allowed_deploy_squares(piece), taken))
 			roster.append({"piece": piece, "square": taken.back()})
@@ -313,9 +315,9 @@ func _take_reward(session: RunSession) -> bool:
 
 func _shop(session: RunSession) -> bool:
 	var offers := session.shop_offers()
-	var buy := {"cards": session.buy_card, "pieces": session.buy_piece, "artifacts": session.buy_artifact}
+	var buy := {"cards": session.buy_card, "pieces": session.buy_piece, "artifacts": session.buy_artifact, "upgrades": session.buy_upgrade}
 	# A random order, so the points don't always go to cards first (the artifact gets bought too).
-	var kinds := ["cards", "pieces", "artifacts"]
+	var kinds := ["cards", "pieces", "artifacts", "upgrades"]
 	_shuffle(kinds)
 	for kind: String in kinds:
 		for index in offers[kind].size():
@@ -330,6 +332,8 @@ func _shop(session: RunSession) -> bool:
 				return false
 			if kind == "artifacts":
 				stats["artifacts_bought"] += 1
+			elif kind == "upgrades":
+				stats["upgrades_bought"] += 1
 	var can_remove: bool = offers["removes_left"] > 0 and session.points >= offers["remove_price"] \
 		and session.deck.size() > int(GameConfig.value("economy", "min_deck_size"))
 	if can_remove and _rng.randf() < SHOP_REMOVE_CHANCE:
@@ -360,6 +364,15 @@ func _coaching(session: RunSession) -> bool:
 		elif _rng.randf() < COACHING_DECLINE_CHANCE:
 			if not _ok(session.decline_coaching(index), "decline_coaching"):
 				return false
+	var removal := session.coaching_removal()
+	var others := session.collection.filter(func(piece: PieceData) -> bool: return piece.type != "king")
+	var can_remove: bool = removal["removes_left"] > 0 and session.points >= removal["price"] \
+		and others.size() > int(removal["min_pieces"])
+	if can_remove and _rng.randf() < COACHING_REMOVE_PIECE_CHANCE:
+		var piece: PieceData = others[_rng.randi_range(0, others.size() - 1)]
+		if not _ok(session.remove_piece(piece.uid), "remove_piece"):
+			return false
+		stats["pieces_removed"] += 1
 	return _ok(session.leave_coaching(), "leave_coaching")
 
 
@@ -391,6 +404,35 @@ func _run_state_error(session: RunSession) -> String:
 		return "deck below the minimum size"
 	if session.piece_set != "" and not session.collection.any(func(piece: PieceData) -> bool: return piece.type == "king"):
 		return "collection lost its king"
+	if session.phase == RunSession.Phase.MATCH_SETUP:
+		return _pool_error(session)
+	return ""
+
+
+## D78–D81: the pool is the king plus collection pieces, no repeats, every guaranteed
+## piece, and min(pool_size(), drawable) more. Counts pool stats once per match setup.
+func _pool_error(session: RunSession) -> String:
+	var pool := session.deploy_pool()
+	var guaranteed := 0
+	var drawable := 0
+	for piece in session.collection:
+		if piece.type == "king":
+			if not pool.has(piece):
+				return "pool lacks the king"
+		elif session.is_guaranteed(piece):
+			guaranteed += 1
+			if not pool.has(piece):
+				return "pool lacks a guaranteed %s" % piece.type
+		elif session.draw_weight(piece) > 0.0:
+			drawable += 1
+	for piece in pool:
+		if not session.collection.has(piece) or pool.count(piece) != 1:
+			return "pool has a piece not in the collection, or twice"
+	var expected := 1 + guaranteed + mini(maxi(session.pool_size() - guaranteed, 0), drawable)
+	if pool.size() != expected:
+		return "pool has %d pieces, expected %d" % [pool.size(), expected]
+	stats["pools"] += 1
+	stats["pool_pieces"] += pool.size() - 1
 	return ""
 
 
@@ -450,6 +492,8 @@ func summary_lines() -> Array[String]:
 			stats["fire_runs"], stats["artifact_runs"], stats["artifacts_bought"], meta.unlocked_piece_sets, meta.unlocked_artifacts],
 		"matches: %d, avg rounds %.1f, avg actions %.1f" % [stats["matches"], float(stats["match_rounds"]) / matches, float(stats["match_actions"]) / matches],
 	]
+	lines.append("deploy pools: %d, avg %.1f pieces besides the king, upgrades bought %d, pieces removed at coaching %d" % [
+		stats["pools"], float(stats["pool_pieces"]) / maxi(int(stats["pools"]), 1), stats["upgrades_bought"], stats["pieces_removed"]])
 	lines.append("match end reasons: %s" % stats["match_reasons"])
 	lines.append("checks: %d (no escape possible %d), escapes %d, declined %d" % [
 		stats["checks"], stats["checks_without_escape"], stats["escapes"], stats["escapes_declined"]])

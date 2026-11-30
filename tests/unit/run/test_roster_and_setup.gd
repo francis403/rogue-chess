@@ -5,16 +5,19 @@ const Helper := preload("res://tests/unit/run/run_test_helper.gd")
 var dir: String
 var session: RunSession
 var _saved_easy: Dictionary
+var _saved_pool_size: int
 
 
 func before_each() -> void:
 	dir = Helper.temp_dir("roster")
 	session = Helper.started_session(dir)
 	_saved_easy = GameConfig.data("opponents")["easy"].duplicate()
+	_saved_pool_size = int(GameConfig.data("economy")["deploy_pool"]["size"])
 
 
 func after_each() -> void:
 	GameConfig.data("opponents")["easy"] = _saved_easy
+	Helper.set_pool_size(_saved_pool_size)
 	Helper.remove_dir(dir)
 
 
@@ -225,6 +228,7 @@ func test_invalid_roster_keeps_match_setup_phase() -> void:
 
 
 func test_roster_can_change_between_matches_and_upgrades_stay() -> void:
+	Helper.set_pool_size(100)  # deploys chosen pieces; after_each restores it
 	var knight := _pieces_of("knight")[0]
 	knight.upgrade = "range"
 	session.choose_node("L1")
@@ -301,8 +305,8 @@ func test_hidden_cards_reach_the_match_and_default_when_missing() -> void:
 func test_opponent_artifacts_never_include_foresight() -> void:
 	var artifacts_cfg: Dictionary = GameConfig.data("artifacts")
 	var pool: Array = artifacts_cfg["opponent_pool"]
-	var expected: Array = artifacts_cfg["artifacts"].keys().filter(func(id: String) -> bool: return not id in ["foresight", "free_king"])
-	assert_eq(_sorted(pool), _sorted(expected), "every artifact except foresight and the shop-only Travel Throne")
+	var expected: Array = artifacts_cfg["artifacts"].keys().filter(func(id: String) -> bool: return not id in ["foresight", "free_king", "deep_bench"])
+	assert_eq(_sorted(pool), _sorted(expected), "every artifact except foresight and the shop-only Travel Throne and Deep Bench")
 	var count := int(GameConfig.data("opponents")["boss"]["artifact_count"])
 	var seen := {}
 	for _i in 50:

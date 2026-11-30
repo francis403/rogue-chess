@@ -160,6 +160,8 @@ func _draw_badges(centre: Vector2, radius: float) -> void:
 		_badge(centre + Vector2(-offset, offset), badge, Palette.BRASS, "♛")
 	if upgrade == "range" or upgrade == "deploy":
 		_badge(centre + Vector2(offset, offset), badge, Palette.BRASS, "+" if upgrade == "range" else "−")
+	if upgrade == "guaranteed":
+		_called_up_badge(centre + Vector2(offset, offset), badge)
 	if is_locked:
 		_badge(centre + Vector2(offset, offset), badge, Palette.IVORY_FAINT, "★")
 
@@ -172,6 +174,13 @@ func _badge(at: Vector2, radius: float, color: Color, text: String) -> void:
 	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
 	var baseline := at + Vector2(-text_size.x / 2.0, font.get_ascent(font_size) - text_size.y / 2.0)
 	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Palette.WALNUT_DEEP)
+
+
+## Called Up (always in the deploy pool): a brass coin with a drawn pin in it (no font needed).
+func _called_up_badge(at: Vector2, radius: float) -> void:
+	draw_circle(at, radius + 1.5, Palette.WALNUT_DEEP)
+	draw_circle(at, radius, Palette.BRASS)
+	draw_circle(at, radius * 0.42, Palette.WALNUT_DEEP)
 
 
 ## A steel coin with a drawn heater-shield in it (no font needed).
