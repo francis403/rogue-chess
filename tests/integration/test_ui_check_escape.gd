@@ -51,13 +51,10 @@ func test_player_check_is_answered_by_the_opponent() -> void:
 	assert_true(await ui.wait_match_idle())
 	assert_eq(game.pending_escape_side(), -1, "the opponent answered the check")
 	assert_eq(game.current_side(), P, "and the player's turn continues")
-	assert_true(_log_has("Check!"), "the check is logged")
 	var tag: Label = ui.screen()._opponent_penalty_tag
 	if game.escape_penalty(O) > 0:
-		assert_true(_log_has("escaped"))
 		assert_eq(tag.text, "−1 next turn", "the opponent's penalty is visible")
 	else:
-		assert_true(_log_has("stayed in check"))
 		assert_eq(tag.text, "")
 
 
@@ -95,7 +92,7 @@ func test_escape_prompt_accepts_only_escape_squares() -> void:
 	assert_true(await ui.wait_player_turn())
 	assert_eq(game.escape_penalty(P), 0, "the penalty was spent at the player's turn start")
 	assert_eq(game.energy(P), game.max_energy(P) - 1, "the escape cost 1 energy of this turn")
-	assert_true(_log_has("You escaped"))
+	assert_eq(game.piece_at(squares[0]).type, "king", "the king escaped")
 
 
 func test_stay_declines_the_escape() -> void:
@@ -107,7 +104,6 @@ func test_stay_declines_the_escape() -> void:
 	assert_true(await ui.wait_player_turn())
 	assert_eq(game.piece_at(Vector2i(2, 0)).type, "king", "the king stayed")
 	assert_eq(game.energy(P), game.max_energy(P), "declining costs nothing")
-	assert_true(_log_has("You stayed in check"))
 	var king_token := ui.board().token(game.piece_at(Vector2i(2, 0)).uid)
 	assert_eq(king_token.is_in_check, game.in_check(P), "the king token shows the check")
 
@@ -149,9 +145,9 @@ func _check_board_stays_put() -> void:
 	scripted.rook_move = [Vector2i(3, 5), Vector2i(2, 5)]
 	ui.screen()._ai = scripted
 	assert_true(ui.press(ui.button("End turn", ui.screen())))
-	assert_true(await ui.until(func() -> bool: return view.hurry_label.text != ""), "the hurry line shows")
+	assert_true(await ui.until(func() -> bool: return ui.screen()._is_opponent_acting), "the opponent is acting")
 	await ui.frames(2)
-	assert_eq(ui.board().get_global_rect(), board_before, "the hurry line doesn't move the board")
+	assert_eq(ui.board().get_global_rect(), board_before, "the opponent's turn doesn't move the board")
 	assert_eq(column.size.x, float(Metrics.SIDE_COLUMN), "nor widen the column")
 	assert_true(await ui.wait_match_idle())
 	assert_true(ui.escape_prompt_up())
@@ -194,13 +190,6 @@ func _opponent_gives_check() -> void:
 	assert_true(ui.press(ui.button("End turn", ui.screen())))
 	assert_true(await ui.wait_match_idle())
 	assert_true(ui.escape_prompt_up(), "the player's escape prompt is up")
-
-
-func _log_has(text: String) -> bool:
-	for node: Label in ui.find_all(ui.screen(), Label):
-		if node.text.contains(text):
-			return true
-	return false
 
 
 func _sorted(squares: Array) -> Array:

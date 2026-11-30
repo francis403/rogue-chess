@@ -191,7 +191,7 @@ func test_shortcuts_are_ignored_while_settings_are_open() -> void:
 	assert_true(await ui.wait_player_turn())
 
 
-## Key caps on the cards and buttons, and the KEYS list, show the InputMap bindings
+## Key caps on the cards and buttons show the InputMap bindings
 ## and follow a rebind at once; the rebound key works.
 func test_key_caps_follow_the_bindings() -> void:
 	var views := ui.hand_views()
@@ -202,7 +202,6 @@ func test_key_caps_follow_the_bindings() -> void:
 	Settings.bind("rc_end_turn", KEY_K)
 	await ui.frames(1)
 	assert_eq(view._end_turn_cap.text, A11y.key_name(KEY_K), "the End turn cap follows the rebind")
-	assert_true(MatchView.keys_text(&"rc_end_turn") in _keys_lines(view), "the KEYS list follows too")
 	await _key(KEY_E)
 	assert_false(ui.screen().is_busy(), "E no longer ends the turn")
 	var round_before := ui.game().current_round()
@@ -211,12 +210,17 @@ func test_key_caps_follow_the_bindings() -> void:
 	assert_true(await ui.wait_player_turn())
 
 
-func _keys_lines(view: MatchView) -> Array:
-	var lines: Array = []
-	for line in view.keys_box.get_children():
-		if line is HBoxContainer:
-			lines.append((line.get_child(0) as Label).text)
-	return lines
+## The simplified screen: no log, legend or KEYS list, and no hint while every
+## card can be played or a card is being aimed.
+func test_the_match_screen_shows_no_log_legend_keys_or_routine_hint() -> void:
+	for label: Label in ui.find_all(ui.screen(), Label):
+		assert_false(label.text in ["MATCH LOG", "READING THE BOARD", "KEYS"], "%s is gone" % label.text)
+	assert_eq(ui.find_all(ui.screen(), BoardLegend).size(), 0)
+	var view: MatchView = ui.screen()._view
+	assert_false(view.hint_box.visible, "no hint on a normal turn")
+	await _key(KEY_1)
+	assert_eq(_selected(), [0])
+	assert_false(view.hint_box.visible, "no hint while aiming a card")
 
 
 ## Shift (rc_hurry) during the opponent's turn plays the rest of it at "instant"
@@ -227,8 +231,6 @@ func test_shift_hurries_the_opponent_turn() -> void:
 	assert_true(await ui.until(func() -> bool: return ui.screen()._is_opponent_acting), "the opponent is acting")
 	for card_view: CardView in ui.screen()._card_views:
 		assert_false(card_view.is_playable, "held cards look unplayable during the opponent's turn")
-	var hint: Label = ui.screen()._view.hurry_label
-	assert_string_contains(hint.text, "Shift")
 	ui.press_key(KEY_SHIFT)
 	await ui.frames(1)
 	assert_true(Motion.hurry, "Shift hurries the turn")
@@ -236,7 +238,6 @@ func test_shift_hurries_the_opponent_turn() -> void:
 	assert_eq(Settings.get_value("anim_speed"), speed, "the saved speed is untouched")
 	assert_true(await ui.wait_player_turn())
 	assert_false(Motion.hurry, "the hurry ends with the opponent's turn")
-	assert_eq(hint.text, "")
 
 
 ## An open modal (settings) holds the opponent's turn; it resumes on close.
@@ -248,9 +249,9 @@ func test_a_modal_pauses_the_opponent_turn() -> void:
 	assert_eq(ui.overlays().size(), 1, "settings open over the opponent's turn")
 	# An action already playing may finish; after that nothing moves.
 	await ui.screen()._fx.wait(1.0)
-	var snapshot := [game.current_side(), game.energy(ChessMatch.OPPONENT), game.hand(ChessMatch.OPPONENT).size(), ui.screen()._view.log_lines.get_child_count()]
+	var snapshot := [game.current_side(), game.energy(ChessMatch.OPPONENT), game.hand(ChessMatch.OPPONENT).size()]
 	await ui.screen()._fx.wait(1.5)
-	assert_eq([game.current_side(), game.energy(ChessMatch.OPPONENT), game.hand(ChessMatch.OPPONENT).size(), ui.screen()._view.log_lines.get_child_count()], snapshot, "the opponent waits")
+	assert_eq([game.current_side(), game.energy(ChessMatch.OPPONENT), game.hand(ChessMatch.OPPONENT).size()], snapshot, "the opponent waits")
 	assert_eq(game.current_side(), ChessMatch.OPPONENT, "still the opponent's turn")
 	await _key(KEY_F1)
 	assert_true(ui.overlays().is_empty())

@@ -5,16 +5,13 @@ extends RefCounted
 
 const PLAYER := ChessMatch.PLAYER
 const OPPONENT := ChessMatch.OPPONENT
-const MAX_LOG_LINES := 200
 ## End turn's label when no card can be played (it keeps the "End turn" prefix).
 const END_TURN_STUCK := "End turn · nothing to play"
-## Width of the KEYS list's key column, and the room a button keeps for its key cap.
-const KEY_COLUMN := 110.0
+## The room a button keeps for its key cap.
 const KEY_CAP_ROOM := 34.0
-## Spare height the KEYS list needs before it comes back (see _fit_keys).
-const KEYS_SLACK := float(Metrics.XL)
-## Height of the fade over the log's top edge (about one caption line).
-const LOG_FADE := 18.0
+
+## Debug menu toggle: match events are printed to the console instead of shown.
+static var prints_log := false
 
 var game: ChessMatch
 var names: Array[String] = []
@@ -29,10 +26,7 @@ var turn_caption: Label
 var hint: Label
 var hint_title: Label
 var hint_bar: ColorRect
-var hint_box: HBoxContainer
-## "Hold Shift or click the board to hurry" under the hint, during the opponent's turn
-## (empty otherwise).
-var hurry_label: Label
+var hint_box: PanelContainer
 var taken: Array[HFlowContainer] = []
 var energy: PipMeter
 var energy_label: Label
@@ -45,20 +39,10 @@ var opponent_hand: OpponentHand
 ## Each side's artifact chips by artifact id (flashed when the artifact scores).
 var _artifact_chips: Array[Dictionary] = [{}, {}]
 var opponent_piles: Label
-var log_lines: VBoxContainer
-var log_scroll: ScrollContainer
-## Over the log's top edge once it scrolls: the line cut there fades into the
-## panel instead of showing half its letters.
-var _log_fade: TextureRect
 var escape_box: PanelContainer
 var escape_cost_label: Label
 ## The prompt's key line: it depends on how many escape squares there are.
 var escape_keys_label: Label
-## The keyboard reference under the hint (hidden while the check prompt is up).
-var keys_box: VBoxContainer
-## Holds keys_box; _fit_keys() hides it when the window has no room for it.
-var _keys_room: VBoxContainer
-var _margin: MarginContainer
 var stay_button: Button
 var _redraw_cap: Label
 var _end_turn_cap: Label
@@ -89,9 +73,6 @@ func build(root: Control) -> void:
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, Metrics.L)
 	root.add_child(margin)
-	_margin = margin
-	root.resized.connect(_fit_keys)
-	margin.minimum_size_changed.connect(_fit_keys)
 	var row := Ui.hbox(Metrics.L)
 	margin.add_child(row)
 	row.add_child(_left_column())
@@ -107,8 +88,6 @@ func _left_column() -> VBoxContainer:
 	var column := Ui.vbox(Metrics.M)
 	column.custom_minimum_size.x = Metrics.SIDE_COLUMN
 	column.add_child(_opponent_panel())
-	column.add_child(_log_panel())
-	column.add_child(_legend_panel())
 	return column
 
 
@@ -157,59 +136,6 @@ func _opponent_panel() -> PanelContainer:
 	opponent_piles = Ui.label("", "Caption")
 	content.add_child(opponent_piles)
 	return panel
-
-
-func _log_panel() -> PanelContainer:
-	var log_panel := Ui.panel("RaisedPanel")
-	log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var log_column := Ui.vbox(Metrics.S)
-	log_panel.add_child(log_column)
-	log_column.add_child(Ui.label("MATCH LOG", "Eyebrow"))
-	log_scroll = ScrollContainer.new()
-	log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	log_lines = Ui.vbox(2)
-	log_lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	log_scroll.add_child(log_lines)
-	# Pinned to the newest line once the new lines are laid out (a deferred scroll
-	# ran before their wrapped height was known and stopped a few lines short).
-	log_scroll.get_v_scroll_bar().changed.connect(_scroll_log_down)
-	log_scroll.get_v_scroll_bar().value_changed.connect(_update_log_fade.unbind(1))
-	# The fade lies over the scroll (a MarginContainer stacks its children).
-	var log_box := MarginContainer.new()
-	log_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	log_box.add_child(log_scroll)
-	_log_fade = TextureRect.new()
-	var gradient := Gradient.new()
-	gradient.set_color(0, Palette.WALNUT_RAISED)
-	gradient.set_color(1, Color(Palette.WALNUT_RAISED, 0.0))
-	var texture := GradientTexture2D.new()
-	texture.gradient = gradient
-	texture.fill_from = Vector2(0, 0)
-	texture.fill_to = Vector2(0, 1)
-	texture.width = 4
-	texture.height = int(LOG_FADE)
-	_log_fade.texture = texture
-	_log_fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_log_fade.stretch_mode = TextureRect.STRETCH_SCALE
-	_log_fade.custom_minimum_size.y = LOG_FADE
-	_log_fade.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_log_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_log_fade.visible = false
-	log_box.add_child(_log_fade)
-	log_column.add_child(log_box)
-	return log_panel
-
-
-func _legend_panel() -> PanelContainer:
-	var legend_panel := Ui.panel("RaisedPanel")
-	var legend_column := Ui.vbox(Metrics.S)
-	legend_panel.add_child(legend_column)
-	legend_column.add_child(Ui.label("READING THE BOARD", "Eyebrow"))
-	var legend := BoardLegend.new()
-	legend.show_holes = not game.holes().is_empty()
-	legend_column.add_child(legend)
-	return legend_panel
 
 
 ## "Took" + the enemy pieces this side has captured (filled by _sync_taken).
@@ -287,8 +213,12 @@ func _right_column() -> VBoxContainer:
 	for i in game.artifacts(PLAYER).size():
 		_artifact_chips[PLAYER][game.artifacts(PLAYER)[i]] = chips.get_child(i)
 	content.add_child(chips)
+	content.add_child(Ui.rule(Palette.RULE_SOFT))
+	content.add_child(_piles_row())
 	column.add_child(panel)
-	column.add_child(_desk_panel())
+	column.add_child(_hint_panel())
+	column.add_child(_escape_panel())
+	column.add_child(Ui.spacer())
 	redraw_button = Ui.button("Redraw")
 	redraw_button.custom_minimum_size.y = Metrics.BUTTON_HEIGHT
 	redraw_button.tooltip_text = "Only when no card in hand is playable: discard and draw a new hand"
@@ -302,27 +232,6 @@ func _right_column() -> VBoxContainer:
 	_end_turn_cap = _key_cap(end_turn_button, Color(Palette.BRASS_INK, 0.7))
 	refresh_keys()
 	return column
-
-
-## The player's desk: what to do next (or the check prompt) at the top, the
-## keyboard reference right under it, the card piles at the bottom.
-## It takes the column's spare height, so there is no dead gap above the buttons;
-## what is left over sits above the piles, not between the hint and its keys.
-func _desk_panel() -> PanelContainer:
-	var panel := Ui.panel("InsetPanel")
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var column := Ui.vbox(Metrics.M)
-	panel.add_child(column)
-	column.add_child(_hint_row())
-	# A check replaces the hint and the keys in place, so nothing below it moves.
-	column.add_child(_escape_panel())
-	_keys_room = Ui.vbox(0)
-	_keys_room.add_child(_keys_box())
-	column.add_child(_keys_room)
-	column.add_child(Ui.spacer())
-	column.add_child(Ui.rule(Palette.RULE_SOFT))
-	column.add_child(_piles_row())
-	return panel
 
 
 ## Draw, discard and deck counts as three figures.
@@ -343,51 +252,13 @@ func _piles_row() -> HBoxContainer:
 	return piles_label
 
 
-## The match's keys, one per line: key caps on the left, what they do on the
-## right (filled by refresh_keys from the player's bindings).
-func _keys_box() -> VBoxContainer:
-	# Tight rows, so the desk still fits 720p with Large text on.
-	keys_box = Ui.vbox(2)
-	return keys_box
-
-
-## The KEYS list only repeats the key caps on the hand and the buttons: it steps
-## aside while a long hint (or Large text) would push the desk past the window,
-## and comes back only once there is room plus KEYS_SLACK to spare (hysteresis:
-## a column whose height sits right at the limit never flickers it on and off).
-func _fit_keys() -> void:
-	(func() -> void:
-		if _keys_room == null or not is_instance_valid(_margin) or not _margin.is_inside_tree():
-			return
-		var needed := _margin.get_combined_minimum_size().y
-		# The screen's height (the margin itself grows to fit its content).
-		var room := (_margin.get_parent() as Control).size.y
-		if _keys_room.visible and needed > room + 0.5:
-			_keys_room.visible = false
-		elif not _keys_room.visible and needed + _keys_room.get_combined_minimum_size().y + Metrics.M + KEYS_SLACK <= room:
-			_keys_room.visible = true).call_deferred()
-
-
-## The KEYS list and the button key caps, from the current bindings (call again
-## after a rebind).
+## The button key caps, from the current bindings (call again after a rebind).
 func refresh_keys() -> void:
 	_redraw_cap.text = A11y.key_label(&"rc_redraw")
 	_end_turn_cap.text = A11y.key_label(&"rc_end_turn")
-	Ui.clear(keys_box)
-	keys_box.add_child(Ui.label("KEYS", "Eyebrow", Palette.IVORY_FAINT))
-	var entries := [[card_keys_text(), "pick a card"], [keys_text(&"rc_end_turn"), "end turn"],
-		[keys_text(&"rc_redraw"), "redraw"], [keys_text(&"rc_cancel") + " / right-click", "cancel"],
-		[keys_text(&"rc_hurry") + " (hold)", "hurry the opponent"]]
-	for entry in entries:
-		var line := Ui.hbox(Metrics.S)
-		var cap := Ui.label(entry[0], "Caption", Palette.IVORY_SOFT)
-		cap.custom_minimum_size.x = KEY_COLUMN
-		line.add_child(cap)
-		line.add_child(Ui.label(entry[1], "Caption"))
-		keys_box.add_child(line)
 
 
-## Every key bound to `action`, for the KEYS list ("E / Space").
+## Every key bound to `action` ("E / Space").
 static func keys_text(action: StringName) -> String:
 	var names: Array[String] = []
 	if InputMap.has_action(action):
@@ -398,19 +269,13 @@ static func keys_text(action: StringName) -> String:
 	return " / ".join(names)
 
 
-## The five card keys: "1–5" while they are the number row, else each key.
-static func card_keys_text() -> String:
-	var labels: Array[String] = []
-	for i in range(1, 6):
-		labels.append(A11y.key_label(StringName("rc_card_%d" % i)))
-	var text := " ".join(labels)
-	return "1–5" if text == "1 2 3 4 5" else text
-
-
-## What to do next: a coloured bar, a short title and the instruction.
-func _hint_row() -> HBoxContainer:
+## A problem worth explaining (not playable, not allowed, nothing to play): a
+## coloured bar, a short title and the reason. Hidden until set_hint().
+func _hint_panel() -> PanelContainer:
+	hint_box = Ui.panel("InsetPanel")
+	hint_box.visible = false
 	var row := Ui.hbox(Metrics.M)
-	hint_box = row
+	hint_box.add_child(row)
 	hint_bar = ColorRect.new()
 	hint_bar.custom_minimum_size.x = 3
 	row.add_child(hint_bar)
@@ -420,15 +285,8 @@ func _hint_row() -> HBoxContainer:
 	hint_title = Ui.label("", "Eyebrow")
 	text.add_child(hint_title)
 	hint = Ui.wrapped("", "Body", 220)
-	hint.custom_minimum_size.y = 52  # two lines, also with Large text
-	hint.minimum_size_changed.connect(_fit_keys)
 	text.add_child(hint)
-	# Always in the layout (empty when not needed), so the keys below never jump.
-	# It wraps instead of widening the column (with Large text it is wider than the
-	# column, and the board would shift sideways for the opponent's turn).
-	hurry_label = Ui.wrapped("", "Caption")
-	text.add_child(hurry_label)
-	return row
+	return hint_box
 
 
 ## The player's answer to a check: shown only while their escape is pending.
@@ -438,8 +296,6 @@ func _escape_panel() -> PanelContainer:
 	escape_box.visible = false
 	var column := Ui.vbox(Metrics.XS)
 	escape_box.add_child(column)
-	# An eyebrow title like the hint it replaces (not an H2): the prompt must fit the
-	# desk's height, or the whole screen grows and the board jumps.
 	column.add_child(Ui.label("CHECK!", "Eyebrow", Palette.OXBLOOD_INK))
 	column.add_child(Ui.wrapped("Move your king to a highlighted square (no card needed), or stay put.", "Body", 220))
 	escape_cost_label = Ui.wrapped("", "Caption", 220)
@@ -588,11 +444,16 @@ func sync_opponent_hand(hold_text: bool = false) -> Array[CardView]:
 
 
 func set_hint(text: String, color: Color, title: String) -> void:
+	hint_box.visible = true
 	hint.text = text
 	hint.add_theme_color_override("font_color", color)
 	hint_title.text = title.to_upper()
 	hint_bar.color = Palette.BRASS if color == Palette.IVORY_SOFT else color
 	hint_title.add_theme_color_override("font_color", hint_bar.color)
+
+
+func clear_hint() -> void:
+	hint_box.visible = false
 
 
 func set_lift(token: PieceToken, height: float) -> void:
@@ -613,30 +474,9 @@ static func side_color(side: int) -> Color:
 	return Palette.PIECE_IVORY if side == PLAYER else Palette.OXBLOOD
 
 
-func log_line(text: String, event_type: String) -> void:
-	if text == "":
-		return
-	var line := Ui.wrapped(text, "Caption", 230)
-	if event_type == "turn_start":
-		line.theme_type_variation = "Eyebrow"
-	elif event_type in ["capture", "burn_out", "explosion", "match_over"]:
-		line.add_theme_color_override("font_color", Palette.IVORY)
-	log_lines.add_child(line)
-	while log_lines.get_child_count() > MAX_LOG_LINES:
-		var oldest := log_lines.get_child(0)
-		log_lines.remove_child(oldest)
-		oldest.queue_free()
-
-
-func _scroll_log_down() -> void:
-	if not is_instance_valid(log_scroll):
-		return
-	log_scroll.scroll_vertical = int(log_scroll.get_v_scroll_bar().max_value)
-	_update_log_fade()
-
-
-func _update_log_fade() -> void:
-	_log_fade.visible = log_scroll.scroll_vertical > 0
+func log_line(text: String) -> void:
+	if prints_log and text != "":
+		print(text)
 
 
 ## The artifact just added points: its chip pops and glows in `side`'s panel.

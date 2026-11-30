@@ -81,7 +81,7 @@ func apply(events: Array[Dictionary]) -> void:
 		if event["type"] == "turn_start":
 			_log_draws(draws)  # draws so far belong to the turn that is ending
 		if event["type"] != "reveal":  # logged when its cards have turned
-			view.log_line(EventText.describe(event, names, artifacts), event["type"])
+			view.log_line(EventText.describe(event, names, artifacts))
 		match event["type"]:
 			"draw":
 				if event["side"] == OPPONENT and draws[OPPONENT] == 0:
@@ -141,7 +141,7 @@ func apply(events: Array[Dictionary]) -> void:
 func _log_draws(draws: Array) -> void:
 	for side in [PLAYER, OPPONENT]:
 		if draws[side] > 0:
-			view.log_line("%s drew %d card%s" % [names[side], draws[side], "" if draws[side] == 1 else "s"], "draw")
+			view.log_line("%s drew %d card%s" % [names[side], draws[side], "" if draws[side] == 1 else "s"])
 		draws[side] = 0
 
 
@@ -322,7 +322,6 @@ func _on_card_played(event: Dictionary, events: Array[Dictionary], index: int) -
 		view.energy_label.text = "%d / %d energy" % [event["energy"], game.max_energy(PLAYER)]
 		return
 	view.turn_caption.text = "%s plays %s" % [names[OPPONENT], Ui.piece_name(event["card_type"])]
-	view.set_hint("%s plays %s." % [names[OPPONENT], Ui.piece_name(event["card_type"])], Palette.IVORY_FAINT, "Opponent's turn")
 	view.opponent_hand.remove_card(event["card_uid"])
 	view.opponent_energy.animate_to(event["energy"], Motion.time("pip"))
 	await _reveal_opponent_card(event, events, index)
@@ -352,9 +351,9 @@ func _animate_reveal(event: Dictionary) -> void:
 	await wait(Motion.time("reveal") + stagger * maxi(faces.size() - 1, 0))
 	view.opponent_hand.refresh_text()
 	Feel.pop(view.opponent_hand.caption, 1.15, "pop")
-	view.log_line(EventText.describe(event, names, artifacts), "reveal")
+	view.log_line(EventText.describe(event, names, artifacts))
 	if revealed != "":
-		view.log_line("Revealed: %s" % revealed, "reveal")
+		view.log_line("Revealed: %s" % revealed)
 
 
 ## Drawn by CardView.flip, not by `scale`: the row's layout resets a child's

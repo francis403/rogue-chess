@@ -126,7 +126,7 @@ func _press_shortcut(event: InputEvent) -> bool:
 	return false
 
 
-## A rebind in the settings overlay: key caps and key lines follow at once.
+## A rebind in the settings overlay: key caps follow at once.
 func _on_bindings_changed() -> void:
 	_view.refresh_keys()
 	for i in _card_views.size():
@@ -157,7 +157,6 @@ func _escape_by_key() -> bool:
 		_escape(squares[0])
 		return true
 	Sfx.play("ui_error")
-	_view.set_hint("Several escape squares: click one, or press %s to stay." % A11y.key_label(&"rc_escape_no"), Palette.OXBLOOD_INK, "Check")
 	return true
 
 
@@ -197,7 +196,6 @@ func press_square(square: Vector2i) -> void:
 		if game.escape_squares().has(square):
 			_escape(square)
 		else:
-			_view.set_hint("Your king is in check. Click a highlighted square to escape, or press Stay.", Palette.OXBLOOD_INK, "Check")
 			Sfx.play("ui_error")
 			Feel.shake(_view.escape_box)
 		return
@@ -290,8 +288,7 @@ func _show_marks() -> void:
 		_card_views[i].is_highlighted = false
 	var is_prompt := not game.is_over() and game.pending_escape_side() == PLAYER
 	_view.escape_box.visible = is_prompt
-	_view.hint_box.visible = not is_prompt
-	_view.keys_box.visible = not is_prompt
+	_view.clear_hint()
 	if is_prompt:
 		_show_escape_prompt()
 		return
@@ -301,37 +298,28 @@ func _show_marks() -> void:
 	if game.pending_escape_side() == OPPONENT:
 		# Still the player's turn (the header says so): the opponent answers the check.
 		_view.board.clear_highlights()
-		_view.set_hint("%s is answering your check…" % _names[OPPONENT], Palette.IVORY_FAINT, "Check")
 		return
 	if not _view.is_player_turn():
 		_view.board.clear_highlights()
-		if game.is_over():
-			var result := game.result()
-			var player_won := int(result["winner"]) == PLAYER
-			_view.set_hint(("You win. " if player_won else "You lose. ") + EventText.reason_text(result["reason"], player_won), Palette.IVORY_SOFT, "Match over")
-		else:
-			_view.set_hint("%s is thinking…" % _names[OPPONENT], Palette.IVORY_FAINT, "Opponent's turn")
 		return
 	if _selected_card >= 0:
-		var card := game.hand(PLAYER)[_selected_card]
 		var pieces := game.pieces_for_card(_selected_card)
 		if _selected_from == NO_SQUARE:
 			_view.board.set_highlights(pieces, [], [])
-			_view.set_hint("%s selected. Click a highlighted piece to move it." % card.display_name(), Palette.BRASS, "Card selected")
 			return
 		_targets = game.targets(_selected_card, _selected_from)
 		_highlight_targets(pieces)
-		_view.set_hint("Click a target square. A dot moves there; a ring captures." + _ignite_warning(), Palette.BRASS, "Choose a target")
+		_show_ignite_warning()
 		return
 	if _selected_from != NO_SQUARE:
 		_targets = MatchUiLogic.targets_for_piece(game, _selected_from)
 		_highlight_targets([])
-		_view.set_hint("Click a target. The cheapest card that allows the move is played." + _ignite_warning(), Palette.BRASS, "Choose a target")
+		_show_ignite_warning()
 		return
 	_view.board.set_highlights(MatchUiLogic.movable_pieces(game), [], [])
 	if not game.legal_plays(PLAYER).is_empty():
-		_view.set_hint("Pick a card, or click one of your highlighted pieces.", Palette.IVORY_SOFT, "Your turn")
-	elif MatchUiLogic.playable_reveal(game) != -1:
+		return
+	if MatchUiLogic.playable_reveal(game) != -1:
 		_view.set_hint(_scout_only_hint(), Palette.IVORY_SOFT, "Nothing to move")
 	else:
 		_view.set_hint(_stuck_hint(), Palette.IVORY_SOFT, "Nothing to play")
@@ -354,7 +342,6 @@ func _show_escape_prompt() -> void:
 	_view.escape_cost_label.text = "Costs %d energy from your next turn · next turn: %d/%d" % [
 		MatchUiLogic.escape_cost(), MatchUiLogic.next_turn_energy(game, PLAYER, 1), game.max_energy(PLAYER)]
 	_view.stay_button.disabled = _is_busy
-	_view.set_hint("Check! %s attacks your king." % _names[OPPONENT], Palette.OXBLOOD_INK, "Check")
 
 
 func _stuck_hint() -> String:
@@ -372,11 +359,11 @@ func _scout_only_hint() -> String:
 
 
 ## Fire pieces ignite on their first move (D24): say so before it happens.
-func _ignite_warning() -> String:
+func _show_ignite_warning() -> void:
 	var piece := game.piece_at(_selected_from)
 	if piece == null or piece.is_burning() or piece.burn_turns() <= 0:
-		return ""
-	return "\nMoving this Fire piece ignites it: %d turns left." % piece.burn_turns()
+		return
+	_view.set_hint("Moving this Fire piece ignites it: %d turns left." % piece.burn_turns(), Palette.BRASS, "Fire")
 
 
 func _highlight_targets(movable: Array[Vector2i]) -> void:
@@ -433,14 +420,14 @@ func _cancel() -> void:
 func _escape(to: Vector2i) -> void:
 	if not _can_answer_escape():
 		return
-	_show_busy("Check", "Your king escapes to %s…" % EventText.square_name(to))
+	_show_busy()
 	await _run(game.escape(to))
 
 
 func _on_stay() -> void:
 	if not _can_answer_escape():
 		return
-	_show_busy("Check", "Your king stays in check…")
+	_show_busy()
 	await _run(game.decline_escape())
 
 
@@ -466,7 +453,7 @@ func _play_selected(to: Vector2i) -> void:
 	_selected_card = -1
 	_selected_from = NO_SQUARE
 	_lifted = null  # the move animation takes this piece's lift over
-	_show_busy("Playing", "Playing %s…" % view.card.display_name())
+	_show_busy()
 	await _run(game.play(play["card_index"], play["from"], play["to"]))
 
 
@@ -477,7 +464,7 @@ func _play_reveal(card_index: int) -> void:
 	_take_from_hand(view)
 	_selected_card = -1
 	_selected_from = NO_SQUARE
-	_show_busy("Scouting", "Revealing %s's hidden cards…" % _names[OPPONENT])
+	_show_busy()
 	await _run(game.reveal(card_index))
 
 
@@ -504,7 +491,7 @@ func _take_from_hand(view: CardView) -> void:
 func _on_redraw() -> void:
 	if _can_act() and game.can_redraw():
 		_cancel()
-		_show_busy("Redrawing", "Discarding your hand and drawing a new one…")
+		_show_busy()
 		await _run(game.redraw())
 
 
@@ -513,16 +500,15 @@ func _on_end_turn() -> void:
 		return
 	_selected_card = -1
 	_selected_from = NO_SQUARE
-	_show_busy("Ending turn", "Your unheld cards go to the discard pile…")
+	_show_busy()
 	await _run(game.end_turn())
 
 
-## The hint says what is happening the moment an action starts (it plays out
-## over several animated beats before the next decision).
-func _show_busy(title: String, text: String) -> void:
+## An action starts: the check prompt and any problem hint step aside while it
+## plays out over several animated beats.
+func _show_busy() -> void:
 	_view.escape_box.visible = false
-	_view.hint_box.visible = true
-	_view.set_hint(text, Palette.IVORY_SOFT, title)
+	_view.clear_hint()
 
 
 ## Animates the events, then lets the opponent act (its turn, or its answer to
@@ -558,7 +544,6 @@ func _opponent_turn() -> void:
 		_show_selection()
 		if Input.is_action_pressed(&"rc_hurry"):
 			_hurry()
-		_show_hurry_hint()
 		# The first action also waits for the turn banner to go.
 		await _fx.wait(maxf(_move_delay * Motion.speed(), _fx.banner_time_left()))
 		while A11y.is_modal_open(self):
@@ -575,7 +560,6 @@ func _opponent_turn() -> void:
 		await _fx.apply(events)
 	_is_opponent_acting = false
 	Motion.hurry = false
-	_show_hurry_hint()
 
 
 ## The rest of the opponent's turn plays at "instant" speed (the saved animation
@@ -584,16 +568,6 @@ func _hurry() -> void:
 	if Motion.hurry:
 		return
 	Motion.hurry = true
-	_show_hurry_hint()
-
-
-func _show_hurry_hint() -> void:
-	if not _is_opponent_acting:
-		_view.hurry_label.text = ""
-	elif Motion.hurry:
-		_view.hurry_label.text = "Hurrying…"
-	else:
-		_view.hurry_label.text = "Hold %s or click the board to hurry" % A11y.key_label(&"rc_hurry")
 
 
 func _opponent_must_act() -> bool:
