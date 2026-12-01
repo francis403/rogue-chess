@@ -108,7 +108,7 @@ func _show(player_deck: Array, hidden_cards: int, player_pieces: Array = PLAYER_
 
 
 func test_default_match_shows_all_but_one_card() -> void:
-	ui.travel(["L1"])
+	ui.travel(["M1"])
 	assert_true(await ui.wait_screen("MATCH_SETUP"))
 	assert_true(ui.press(ui.button("Start match")))
 	assert_true(await ui.wait_screen("MATCH"))

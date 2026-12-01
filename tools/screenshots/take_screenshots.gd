@@ -148,7 +148,7 @@ func _first_run() -> void:
 	Game.run.choose_piece_set("standard")
 	Game.show_phase()
 	await _shot("map_start")
-	_go("L1")
+	_go("M1")
 	await _shot("roster")
 	_screen()._start_match()
 	await _stage.wait_idle()
@@ -302,7 +302,7 @@ func _setup_rules_run() -> void:
 	Game.new_run(11)
 	Game.run.choose_piece_set("standard")
 	_skip_artifacts()
-	var chosen := Game.run.choose_node("L1")
+	var chosen := Game.run.choose_node("M1")
 	assert(chosen["ok"], chosen["error"])
 	# A pawn of this match's pool, so the upgraded row is on the setup screen.
 	for piece: PieceData in Game.run.deploy_pool():
@@ -369,7 +369,7 @@ func _subset_run() -> void:
 	Game.run.choose_piece_set("standard")
 	Game.show_phase()
 	await _shot("map")
-	_go("L1")
+	_go("M1")
 	await _shot("roster")
 	_screen()._start_match()
 	await _stage.wait_idle()
@@ -458,7 +458,7 @@ func _menu_frames() -> void:
 	_skip_artifacts()
 	Game.show_phase()
 	await _stage.wait(ShotStage.SETTLE)
-	_screen()._choose("L1")  # the travel marker walks to L1 (map_travel), then the roster opens
+	_screen()._choose("M1")  # the travel marker walks to M1 (map_travel), then the roster opens
 	await _stage.frames("map_travel", 8, 0.09, FRAMES_DIR)
 	await _stage.wait(ShotStage.SETTLE)
 
@@ -488,11 +488,11 @@ func _menu_frames() -> void:
 
 # --- Run helpers ---------------------------------------------------------------
 
-## From the map (or L1's roster) of a fresh seed-11 run to the L5 coaching screen:
-## L1 won, the L2 shop left, L3 and L4 won (6 points to spend).
+## From the map (or M1's roster) of a fresh seed-11 run to the L5 coaching screen:
+## M1 won, the L2 shop left, L3 and L4 won (6 points to spend).
 func _to_coaching() -> void:
-	if Game.run.current_node != "L1":
-		Game.run.choose_node("L1")
+	if Game.run.current_node != "M1":
+		Game.run.choose_node("M1")
 	Game.run.build_match_setup(Game.run.default_roster())
 	Game.run.finish_match({"winner": 0, "reason": "score", "scores": [10, 4]})
 	Game.run.skip_reward()

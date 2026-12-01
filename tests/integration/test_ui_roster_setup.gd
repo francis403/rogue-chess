@@ -361,7 +361,7 @@ func test_no_hole_legend_without_sinkholes() -> void:
 func _to_shop(points: int) -> void:
 	Game.new_run(11)
 	Game.run.choose_piece_set("standard")
-	Game.run.choose_node("L1")
+	Game.run.choose_node("M1")
 	Game.run.build_match_setup(Game.run.default_roster())
 	Game.run.finish_match({"winner": 0, "reason": "score", "scores": [10, 4]})
 	Game.run.skip_reward()

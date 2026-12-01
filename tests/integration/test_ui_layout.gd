@@ -91,7 +91,7 @@ func test_shop_purchase_keeps_the_buy_buttons_width() -> void:
 	for is_large in [false, true]:
 		Settings.set_value("large_text", is_large)
 		await _to_map()
-		Game.run.choose_node("L1")
+		Game.run.choose_node("M1")
 		Game.run.build_match_setup(Game.run.default_roster())
 		Game.run.finish_match({"winner": 0, "reason": "score", "scores": [10, 4]})
 		Game.run.skip_reward()
@@ -137,14 +137,14 @@ func test_settings_open_at_the_top_without_a_scroll_at_normal_size() -> void:
 		await ui.frames(10)
 
 
-## After the first win the map offers two stops (Shop, Easy): the stops' window
+## After the first win the map offers three stops (Shop, Easy, Easy): the stops' window
 ## shows each card whole (it once cut the first card after its title, measured
 ## from rects that were not laid out yet). Large text keeps whole cards too.
 func test_map_next_stops_show_whole_cards() -> void:
 	for is_large in [false, true]:
 		Settings.set_value("large_text", is_large)
 		await _to_map()
-		Game.run.choose_node("L1")
+		Game.run.choose_node("M1")
 		Game.run.build_match_setup(Game.run.default_roster())
 		Game.run.finish_match({"winner": 0, "reason": "score", "scores": [10, 4]})
 		Game.run.skip_reward()
@@ -154,7 +154,7 @@ func test_map_next_stops_show_whole_cards() -> void:
 		var screen: Control = ui.screen()
 		var scroll: ScrollContainer = screen._stops_scroll
 		var cards: Array = screen._detail.get_children()
-		assert_eq(cards.size(), 3, "the eyebrow and two stop cards")
+		assert_eq(cards.size(), 4, "the eyebrow and three stop cards")
 		var shown := 0
 		for card: Control in cards:
 			var bottom := card.get_global_rect().end.y
@@ -179,7 +179,7 @@ func test_count_badges_sit_below_their_cards() -> void:
 	for overlay: ItemOverlay in ui.overlays():
 		overlay.close()
 	await ui.frames(10)
-	Game.run.choose_node("L1")
+	Game.run.choose_node("M1")
 	Game.run.build_match_setup(Game.run.default_roster())
 	Game.run.finish_match({"winner": 1, "reason": "score", "scores": [3, 10]})
 	Game.show_phase()
@@ -235,7 +235,7 @@ func test_coaching_fits_the_window_with_large_text() -> void:
 	for is_large in [false, true]:
 		Settings.set_value("large_text", is_large)
 		await _to_map()
-		Game.run.choose_node("L1")
+		Game.run.choose_node("M1")
 		Game.run.build_match_setup(Game.run.default_roster())
 		Game.run.finish_match({"winner": 0, "reason": "score", "scores": [10, 4]})
 		Game.run.skip_reward()

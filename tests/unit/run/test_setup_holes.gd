@@ -24,7 +24,7 @@ func _session_with_holes(seed_value: int = 1) -> RunSession:
 
 
 func _play_to_boss(session: RunSession) -> void:
-	Helper.win_and_skip(session, "L1")
+	Helper.win_and_skip(session, "M1")
 	session.choose_node("L2")
 	session.leave_shop()
 	Helper.win_and_skip(session, "L3")
@@ -43,7 +43,7 @@ func _sorted(squares: Array) -> Array:
 
 func test_no_holes_without_sinkholes() -> void:
 	var session := Helper.started_session(dir)
-	session.choose_node("L1")
+	session.choose_node("M1")
 	assert_eq(session.match_holes(), [] as Array[Vector2i])
 	var setup := session.build_match_setup(session.default_roster())
 	assert_eq(setup["holes"], [] as Array[Vector2i], "always present")
@@ -56,7 +56,7 @@ func test_player_sinkholes_are_rolled_at_setup_and_reach_the_match() -> void:
 	var board_size := int(GameConfig.value("match", "board_size"))
 	var session := _session_with_holes()
 	assert_eq(session.match_holes(), [] as Array[Vector2i], "nothing before match setup")
-	session.choose_node("L1")
+	session.choose_node("M1")
 	var holes := session.match_holes()
 	assert_between(holes.size(), int(hole_config["min"]), int(hole_config["max"]))
 	var distinct := {}
@@ -72,8 +72,8 @@ func test_player_sinkholes_are_rolled_at_setup_and_reach_the_match() -> void:
 func test_holes_are_deterministic_per_seed() -> void:
 	var first := _session_with_holes(7)
 	var second := _session_with_holes(7)
-	first.choose_node("L1")
-	second.choose_node("L1")
+	first.choose_node("M1")
+	second.choose_node("M1")
 	assert_false(first.match_holes().is_empty())
 	assert_eq(first.match_holes(), second.match_holes())
 
