@@ -93,21 +93,40 @@ func test_choosing_no_artifacts_is_allowed() -> void:
 	assert_eq(session.artifacts, [] as Array[String])
 
 
+func test_foresight_can_be_chosen_once_unlocked() -> void:
+	var meta := MetaStore.new(dir + "meta.json")
+	var rng := RandomNumberGenerator.new()
+	for _artifact_id in GameConfig.value("artifacts", "unlock_pool"):
+		meta.unlock_random_artifact(rng)
+	assert_true(meta.is_artifact_unlocked("foresight"))
+	var session := Helper.new_session(dir)
+	session.choose_piece_set("standard")
+	var offered := session.available_artifacts().filter(func(a: Dictionary) -> bool: return a["id"] == "foresight")
+	assert_eq(offered.size(), 1)
+	assert_eq(offered[0]["name"], GameConfig.data("artifacts")["artifacts"]["foresight"]["name"])
+	assert_true(session.choose_artifacts(["foresight"])["ok"])
+	session.choose_node("M1")
+	var setup := session.build_match_setup(session.default_roster())
+	assert_eq(setup["player"]["artifacts"], ["foresight"] as Array[String])
+	var hidden := int(GameConfig.data("opponents")["easy"]["hidden_cards"]) - int(GameConfig.data("artifacts")["artifacts"]["foresight"]["amount"])
+	assert_eq(ChessMatch.new(setup).hidden_card_count(), maxi(hidden, 0), "foresight reaches the match")
+
+
 func test_map_node_choice() -> void:
 	var session := Helper.started_session(dir)
-	assert_eq(session.available_nodes(), ["L1", "M1", "R1"] as Array[String])
+	assert_eq(session.available_nodes(), ["M1"] as Array[String])
 	assert_false(session.choose_node("L2")["ok"], "not reachable yet")
 	assert_false(session.choose_node("NOPE")["ok"])
-	assert_true(session.choose_node("L1")["ok"])
+	assert_true(session.choose_node("M1")["ok"])
 	assert_eq(session.phase, Phase.MATCH_SETUP)
-	assert_eq(session.current_node, "L1")
-	assert_eq(session.visited, ["L1"] as Array[String])
+	assert_eq(session.current_node, "M1")
+	assert_eq(session.visited, ["M1"] as Array[String])
 	assert_eq(session.available_nodes(), [] as Array[String], "no nodes outside the map phase")
 
 
 func test_shop_and_coaching_nodes_open_their_phases() -> void:
 	var session := Helper.started_session(dir)
-	Helper.win_and_skip(session, "L1")
+	Helper.win_and_skip(session, "M1")
 	session.choose_node("L2")
 	assert_eq(session.phase, Phase.SHOP)
 	session.leave_shop()
@@ -115,7 +134,7 @@ func test_shop_and_coaching_nodes_open_their_phases() -> void:
 	assert_eq(session.available_nodes(), ["L3"] as Array[String])
 
 	var other := Helper.started_session(dir, 2)
-	Helper.win_and_skip(other, "R1")
+	Helper.win_and_skip(other, "M1")
 	Helper.win_and_skip(other, "R2")
 	other.choose_node("R3")
 	assert_eq(other.phase, Phase.COACHING)
@@ -125,7 +144,7 @@ func test_shop_and_coaching_nodes_open_their_phases() -> void:
 
 func test_win_gives_points_and_reward_phase() -> void:
 	var session := Helper.started_session(dir)
-	assert_true(Helper.play_node(session, "L1", 0)["ok"])
+	assert_true(Helper.play_node(session, "M1", 0)["ok"])
 	assert_eq(session.phase, Phase.REWARD)
 	assert_eq(session.points, 2)
 	assert_eq(session.wins, 1)
@@ -133,7 +152,7 @@ func test_win_gives_points_and_reward_phase() -> void:
 
 func test_reward_offers_three_distinct_cards() -> void:
 	var session := Helper.started_session(dir)
-	Helper.play_node(session, "L1", 0)
+	Helper.play_node(session, "M1", 0)
 	var offers := session.reward_offers()
 	assert_eq(offers.size(), 3)
 	var types := {}
@@ -146,7 +165,7 @@ func test_reward_offers_three_distinct_cards() -> void:
 
 func test_take_reward_adds_card() -> void:
 	var session := Helper.started_session(dir)
-	Helper.play_node(session, "L1", 0)
+	Helper.play_node(session, "M1", 0)
 	var offered := session.reward_offers()[1]
 	assert_false(session.take_reward(3)["ok"])
 	assert_false(session.take_reward(-1)["ok"])
@@ -161,7 +180,7 @@ func test_take_reward_adds_card() -> void:
 
 func test_skip_reward_gives_a_point() -> void:
 	var session := Helper.started_session(dir)
-	Helper.play_node(session, "L1", 0)
+	Helper.play_node(session, "M1", 0)
 	assert_true(session.skip_reward()["ok"])
 	assert_eq(session.points, 3)
 	assert_eq(session.deck.size(), 6)
@@ -198,7 +217,7 @@ func test_loss_when_every_artifact_is_unlocked() -> void:
 	for artifact_id in GameConfig.value("artifacts", "unlock_pool"):
 		meta.unlock_random_artifact(rng)
 	var session := Helper.started_session(dir)
-	Helper.play_node(session, "L1", 1)
+	Helper.play_node(session, "M1", 1)
 	assert_eq(session.phase, Phase.RUN_END)
 	var unlock := session.unlock_result()
 	assert_eq(unlock["id"], "")
@@ -207,7 +226,7 @@ func test_loss_when_every_artifact_is_unlocked() -> void:
 
 
 func _play_to_boss(session: RunSession) -> void:
-	Helper.win_and_skip(session, "L1")
+	Helper.win_and_skip(session, "M1")
 	session.choose_node("L2")
 	session.leave_shop()
 	Helper.win_and_skip(session, "L3")
@@ -265,7 +284,7 @@ func test_losing_to_the_boss_ends_the_run() -> void:
 func test_actions_in_the_wrong_phase_are_refused() -> void:
 	var session := Helper.new_session(dir)
 	var refusals := [
-		session.choose_node("L1"), session.build_match_setup([]), session.finish_match(Helper.result(0)),
+		session.choose_node("M1"), session.build_match_setup([]), session.finish_match(Helper.result(0)),
 		session.take_reward(0), session.skip_reward(), session.buy_card(0), session.buy_piece(0),
 		session.remove_card(1), session.leave_shop(), session.accept_coaching(0),
 		session.decline_coaching(0), session.leave_coaching(), session.choose_artifacts([]),
@@ -280,7 +299,7 @@ func test_actions_in_the_wrong_phase_are_refused() -> void:
 
 func test_run_end_refuses_everything() -> void:
 	var session := Helper.started_session(dir)
-	Helper.play_node(session, "L1", 1)
+	Helper.play_node(session, "M1", 1)
 	assert_false(session.choose_node("L2")["ok"])
 	assert_false(session.choose_piece_set("standard")["ok"])
 	assert_false(session.finish_match(Helper.result(0))["ok"])
@@ -289,7 +308,7 @@ func test_run_end_refuses_everything() -> void:
 
 func test_invalid_match_results_are_refused() -> void:
 	var session := Helper.started_session(dir)
-	session.choose_node("L1")
+	session.choose_node("M1")
 	session.build_match_setup(session.default_roster())
 	assert_false(session.finish_match({})["ok"])
 	assert_false(session.finish_match({"winner": 2})["ok"])
@@ -304,7 +323,7 @@ func test_same_seed_gives_the_same_run() -> void:
 	var first := Helper.started_session(dir, 1234)
 	var second := Helper.started_session(dir, 1234)
 	for session in [first, second]:
-		Helper.play_node(session, "L1", 0)
+		Helper.play_node(session, "M1", 0)
 	var first_types := first.reward_offers().map(func(c: CardData) -> String: return c.type)
 	var second_types := second.reward_offers().map(func(c: CardData) -> String: return c.type)
 	assert_eq(first_types, second_types)

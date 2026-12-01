@@ -15,7 +15,10 @@ const SHOP_BUY_CHANCE := 0.6
 const SHOP_REMOVE_CHANCE := 0.4
 const COACHING_ACCEPT_CHANCE := 0.7
 const COACHING_DECLINE_CHANCE := 0.5
+const COACHING_REMOVE_PIECE_CHANCE := 0.3
 const PLAYER_SKIP_CHANCE := 0.02
+const RANDOM_ESCAPE_CHANCE := 0.15
+const NO_SQUARE := Vector2i(-1, -1)
 ## Player bot strength cycles per run, so some runs beat the boss and some lose early.
 const PLAYER_PROFILES: Array[Dictionary] = [
 	{"depth": 2, "random_chance": 0.0},
@@ -30,8 +33,10 @@ var root_dir: String
 var meta: MetaStore
 var failures: Array[String] = []
 var stats := {
-	"runs": 0, "runs_won": 0, "boss_reached": 0, "fire_runs": 0, "artifact_runs": 0,
+	"runs": 0, "runs_won": 0, "boss_reached": 0, "fire_runs": 0, "artifact_runs": 0, "artifacts_bought": 0,
+	"pools": 0, "pool_pieces": 0, "upgrades_bought": 0, "pieces_removed": 0,
 	"matches": 0, "match_rounds": 0, "match_actions": 0, "matches_by_opponent": {}, "match_reasons": {},
+	"checks": 0, "checks_without_escape": 0, "escapes": 0, "escapes_declined": 0,
 	"run_msec": 0, "decisions_by_depth": {}, "decision_usec_by_depth": {}, "max_decision_usec_by_depth": {},
 	"crashes": 0, "action_errors": 0, "illegal_states": 0, "softlocks": 0, "log_errors": 0,
 }
@@ -157,7 +162,9 @@ func _pick_piece_set(session: RunSession) -> String:
 
 
 func _pick_artifacts(session: RunSession) -> Array:
+	# The bot can't use hidden-card info, any artifact like that would be pure downside (D30).
 	var ids: Array = session.available_artifacts().map(func(entry: Dictionary) -> String: return entry["id"])
+	ids.erase("foresight")
 	if _rng.randf() >= ARTIFACT_CHANCE:
 		return []
 	_shuffle(ids)
@@ -183,28 +190,36 @@ func _play_match_node(session: RunSession, profile: Dictionary) -> bool:
 	return _ok(session.finish_match(result), "finish_match")
 
 
-## King on a random back-row square plus a random affordable subset of the collection.
+## The king plus a random affordable subset of the match's pool (D78), each on a random free
+## square it is allowed on (D71–D73: the king's is king_square() without the Travel Throne).
 func _random_roster(session: RunSession) -> Array[Dictionary]:
-	var squares: Array = []
-	for y in int(GameConfig.value("match", "deploy_rows")):
-		for x in int(GameConfig.value("match", "board_size")):
-			squares.append(Vector2i(x, y))
-	_shuffle(squares)
+	var taken: Array[Vector2i] = []
 	var others: Array = []
 	var roster: Array[Dictionary] = []
-	for piece in session.collection:
+	for piece in session.deploy_pool():
 		if piece.type == "king":
-			roster.append({"piece": piece, "square": squares.pop_back()})
+			taken.append(_random_free_square(session.allowed_deploy_squares(piece), taken))
+			roster.append({"piece": piece, "square": taken.back()})
 		else:
 			others.append(piece)
 	_shuffle(others)
 	var budget := session.deploy_budget()
 	for piece: PieceData in others:
-		if squares.is_empty() or piece.deploy_cost() > budget or _rng.randf() >= ROSTER_PICK_CHANCE:
+		if piece.deploy_cost() > budget or _rng.randf() >= ROSTER_PICK_CHANCE:
+			continue
+		var square := _random_free_square(session.allowed_deploy_squares(piece), taken)
+		if square == NO_SQUARE:
 			continue
 		budget -= piece.deploy_cost()
-		roster.append({"piece": piece, "square": squares.pop_back()})
+		taken.append(square)
+		roster.append({"piece": piece, "square": square})
 	return roster
+
+
+## A random square of `squares` not in `taken`, or NO_SQUARE.
+func _random_free_square(squares: Array[Vector2i], taken: Array[Vector2i]) -> Vector2i:
+	var free := squares.filter(func(square: Vector2i) -> bool: return not taken.has(square))
+	return NO_SQUARE if free.is_empty() else free[_rng.randi_range(0, free.size() - 1)]
 
 
 ## Plays a match to the end. Returns its result, or {} after recording a failure.
@@ -219,21 +234,25 @@ func _play_match(setup: Dictionary, profile: Dictionary) -> Dictionary:
 	var actions := 0
 	var broken := state_error(game, deck_sizes, credited)
 	while broken == "" and not game.is_over() and actions < MAX_MATCH_ACTIONS:
-		var side := game.current_side()
+		var escaping := game.pending_escape_side() != -1
+		var side := game.pending_escape_side() if escaping else game.current_side()
 		var action := _timed_choice(ais[side], game)
 		var contract_error := action_error(game, action)
 		if contract_error != "":
 			_fail("illegal_states", "AI side %d: %s" % [side, contract_error])
 			return {}
-		if side == ChessMatch.PLAYER and action["kind"] == "play" and _rng.randf() < PLAYER_SKIP_CHANCE:
+		if escaping and _rng.randf() < RANDOM_ESCAPE_CHANCE:
+			action = _random_escape_answer(game)
+		elif side == ChessMatch.PLAYER and action["kind"] == "play" and _rng.randf() < PLAYER_SKIP_CHANCE:
 			action = {"kind": "end_turn"}
 		var events := MatchAI.apply_action(game, action)
 		if events.is_empty() or events[0]["type"] == "error":
 			_fail("action_errors", "%s rejected: %s" % [action, events])
 			return {}
 		actions += 1
-		_add_score_events(events, credited)
-		broken = state_error(game, deck_sizes, credited)
+		broken = _scan_events(game, events, credited)
+		if broken == "":
+			broken = state_error(game, deck_sizes, credited)
 	if broken != "":
 		_fail("illegal_states", broken)
 		return {}
@@ -246,6 +265,35 @@ func _play_match(setup: Dictionary, profile: Dictionary) -> Dictionary:
 		return {}
 	stats["match_actions"] += actions
 	return result
+
+
+func _random_escape_answer(game: ChessMatch) -> Dictionary:
+	var squares := game.escape_squares()
+	var pick := _rng.randi_range(0, squares.size())
+	return {"kind": "decline_escape"} if pick == squares.size() else {"kind": "escape", "to": squares[pick]}
+
+
+## Credits "score" events, counts checks/escapes and checks the turn-start energy
+## (D59: energy = max(max_energy - escape_penalty, 0)). Returns a broken invariant or "".
+func _scan_events(game: ChessMatch, events: Array[Dictionary], credited: Array[int]) -> String:
+	for event in events:
+		match event["type"]:
+			"score":
+				credited[int(event["side"])] += int(event["points"])
+			"check":
+				stats["checks"] += 1
+				if not event["can_escape"]:
+					stats["checks_without_escape"] += 1
+			"escape":
+				stats["escapes"] += 1
+			"escape_declined":
+				stats["escapes_declined"] += 1
+			"energy":
+				var penalty := int(event["escape_penalty"])
+				var expected := maxi(game.max_energy(int(event["side"])) - penalty, 0)
+				if penalty < 0 or int(event["energy"]) != expected:
+					return "turn-start energy %d with escape penalty %d, expected %d" % [event["energy"], penalty, expected]
+	return ""
 
 
 func _timed_choice(ai: MatchAI, game: ChessMatch) -> Dictionary:
@@ -267,14 +315,25 @@ func _take_reward(session: RunSession) -> bool:
 
 func _shop(session: RunSession) -> bool:
 	var offers := session.shop_offers()
-	for kind in ["cards", "pieces"]:
+	var buy := {"cards": session.buy_card, "pieces": session.buy_piece, "artifacts": session.buy_artifact, "upgrades": session.buy_upgrade}
+	# A random order, so the points don't always go to cards first (the artifact gets bought too).
+	var kinds := ["cards", "pieces", "artifacts", "upgrades"]
+	_shuffle(kinds)
+	for kind: String in kinds:
 		for index in offers[kind].size():
 			var offer: Dictionary = offers[kind][index]
 			if offer["sold"] or offer["price"] > session.points or _rng.randf() >= SHOP_BUY_CHANCE:
 				continue
-			var result := session.buy_card(index) if kind == "cards" else session.buy_piece(index)
+			# Nor does it play Scouts (D30).
+			if kind == "cards" and (offer["card"] as CardData).is_reveal():
+				continue
+			var result: Dictionary = buy[kind].call(index)
 			if not _ok(result, "buy %s" % kind):
 				return false
+			if kind == "artifacts":
+				stats["artifacts_bought"] += 1
+			elif kind == "upgrades":
+				stats["upgrades_bought"] += 1
 	var can_remove: bool = offers["removes_left"] > 0 and session.points >= offers["remove_price"] \
 		and session.deck.size() > int(GameConfig.value("economy", "min_deck_size"))
 	if can_remove and _rng.randf() < SHOP_REMOVE_CHANCE:
@@ -305,6 +364,15 @@ func _coaching(session: RunSession) -> bool:
 		elif _rng.randf() < COACHING_DECLINE_CHANCE:
 			if not _ok(session.decline_coaching(index), "decline_coaching"):
 				return false
+	var removal := session.coaching_removal()
+	var others := session.collection.filter(func(piece: PieceData) -> bool: return piece.type != "king")
+	var can_remove: bool = removal["removes_left"] > 0 and session.points >= removal["price"] \
+		and others.size() > int(removal["min_pieces"])
+	if can_remove and _rng.randf() < COACHING_REMOVE_PIECE_CHANCE:
+		var piece: PieceData = others[_rng.randi_range(0, others.size() - 1)]
+		if not _ok(session.remove_piece(piece.uid), "remove_piece"):
+			return false
+		stats["pieces_removed"] += 1
 	return _ok(session.leave_coaching(), "leave_coaching")
 
 
@@ -336,6 +404,35 @@ func _run_state_error(session: RunSession) -> String:
 		return "deck below the minimum size"
 	if session.piece_set != "" and not session.collection.any(func(piece: PieceData) -> bool: return piece.type == "king"):
 		return "collection lost its king"
+	if session.phase == RunSession.Phase.MATCH_SETUP:
+		return _pool_error(session)
+	return ""
+
+
+## D78–D81: the pool is the king plus collection pieces, no repeats, every guaranteed
+## piece, and min(pool_size(), drawable) more. Counts pool stats once per match setup.
+func _pool_error(session: RunSession) -> String:
+	var pool := session.deploy_pool()
+	var guaranteed := 0
+	var drawable := 0
+	for piece in session.collection:
+		if piece.type == "king":
+			if not pool.has(piece):
+				return "pool lacks the king"
+		elif session.is_guaranteed(piece):
+			guaranteed += 1
+			if not pool.has(piece):
+				return "pool lacks a guaranteed %s" % piece.type
+		elif session.draw_weight(piece) > 0.0:
+			drawable += 1
+	for piece in pool:
+		if not session.collection.has(piece) or pool.count(piece) != 1:
+			return "pool has a piece not in the collection, or twice"
+	var expected := 1 + guaranteed + mini(maxi(session.pool_size() - guaranteed, 0), drawable)
+	if pool.size() != expected:
+		return "pool has %d pieces, expected %d" % [pool.size(), expected]
+	stats["pools"] += 1
+	stats["pool_pieces"] += pool.size() - 1
 	return ""
 
 
@@ -391,11 +488,15 @@ func summary_lines() -> Array[String]:
 			failure_count(), stats["crashes"], stats["action_errors"], stats["illegal_states"], stats["softlocks"], stats["log_errors"]],
 		"run win rate (boss beaten): %d/%d = %.1f%%" % [stats["runs_won"], stats["runs"], 100.0 * stats["runs_won"] / runs],
 		"boss reached: %d, boss beaten: %d" % [stats["boss_reached"], stats["runs_won"]],
-		"fire runs: %d, runs with artifacts: %d, unlocked at the end: sets %s, artifacts %s" % [
-			stats["fire_runs"], stats["artifact_runs"], meta.unlocked_piece_sets, meta.unlocked_artifacts],
+		"fire runs: %d, runs with artifacts: %d, shop artifacts bought: %d, unlocked at the end: sets %s, artifacts %s" % [
+			stats["fire_runs"], stats["artifact_runs"], stats["artifacts_bought"], meta.unlocked_piece_sets, meta.unlocked_artifacts],
 		"matches: %d, avg rounds %.1f, avg actions %.1f" % [stats["matches"], float(stats["match_rounds"]) / matches, float(stats["match_actions"]) / matches],
 	]
+	lines.append("deploy pools: %d, avg %.1f pieces besides the king, upgrades bought %d, pieces removed at coaching %d" % [
+		stats["pools"], float(stats["pool_pieces"]) / maxi(int(stats["pools"]), 1), stats["upgrades_bought"], stats["pieces_removed"]])
 	lines.append("match end reasons: %s" % stats["match_reasons"])
+	lines.append("checks: %d (no escape possible %d), escapes %d, declined %d" % [
+		stats["checks"], stats["checks_without_escape"], stats["escapes"], stats["escapes_declined"]])
 	for opponent_id in stats["matches_by_opponent"]:
 		var counts: Dictionary = stats["matches_by_opponent"][opponent_id]
 		lines.append("  vs %s: %d played, player won %d (%.0f%%), avg rounds %.1f, player endings %s" % [
@@ -410,9 +511,15 @@ func summary_lines() -> Array[String]:
 
 
 ## Empty if the AI's action is legal right now (D9 contract), else the reason.
+## While an escape is pending only escape (to a safe square) or decline_escape is legal.
 static func action_error(game: ChessMatch, action: Dictionary) -> String:
+	var kind: String = action.get("kind", "")
+	if game.pending_escape_side() != -1:
+		if kind == "escape":
+			return "" if game.escape_squares().has(action["to"]) else "escape to a square that is not offered: %s" % action
+		return "" if kind == "decline_escape" else "%s while an escape is pending" % kind
 	var plays := game.legal_plays(game.current_side())
-	match action.get("kind", ""):
+	match kind:
 		"play":
 			var play := {"card_index": action["card_index"], "from": action["from"], "to": action["to"]}
 			return "" if plays.has(play) else "play not in legal_plays: %s" % action
@@ -421,13 +528,6 @@ static func action_error(game: ChessMatch, action: Dictionary) -> String:
 		"end_turn":
 			return "end_turn with a playable card" if not plays.is_empty() else ""
 	return "unknown action %s" % action
-
-
-## Sums the points of every "score" event into `credited` (per side).
-static func _add_score_events(events: Array[Dictionary], credited: Array[int]) -> void:
-	for event in events:
-		if event["type"] == "score":
-			credited[int(event["side"])] += int(event["points"])
 
 
 ## Empty if the match state is sane, else the broken invariant (as in test_match_integrity,
@@ -452,6 +552,8 @@ static func state_error(game: ChessMatch, deck_sizes: Array[int], credited: Arra
 				return "piece square out of sync at %s" % piece.square
 		if kings > 1 or (kings == 0 and not game.is_over()):
 			return "side %d has %d kings" % [side, kings]
+		if game.escape_penalty(side) < 0:
+			return "side %d has a negative escape penalty" % side
 		if game.score(side) != credited[side]:
 			return "side %d score %d but score events credit %d" % [side, game.score(side), credited[side]]
 		if game.score(side) < 0 or game.energy(side) < 0 or game.energy(side) > game.max_energy(side):
@@ -462,6 +564,41 @@ static func state_error(game: ChessMatch, deck_sizes: Array[int], credited: Arra
 			return "side %d hand too big" % side
 	if game.current_round() > game.max_rounds():
 		return "past the turn limit"
+	return escape_error(game)
+
+
+## Independent check of a pending escape (D57, D62): the match is running, there is
+## at least one square, and each square really is safe on a clone — unless that escape
+## wins, or its capture set off the escaping side's Powder Keg (D62 ignores blasts,
+## which can open a line by removing a blocker).
+static func escape_error(game: ChessMatch) -> String:
+	var defender := game.pending_escape_side()
+	if defender == -1:
+		return ""
+	if game.is_over():
+		return "escape pending after the match ended"
+	var squares := game.escape_squares()
+	if squares.is_empty():
+		return "escape pending with no escape square"
+	for to in squares:
+		var after := game.clone()
+		var events := after.escape(to)
+		if events[0]["type"] == "error":
+			return "offered escape square %s rejected: %s" % [to, events[0]["reason"]]
+		if after.is_over() and int(after.result()["winner"]) == defender:
+			continue
+		if events.any(func(event: Dictionary) -> bool: return event["type"] == "explosion"):
+			continue
+		var king: MatchPiece = null
+		for piece in after.pieces(defender):
+			if piece.type == "king":
+				king = piece
+		if king == null:
+			return "escape to %s lost the king" % to
+		for attacker in after.pieces(1 - defender):
+			if after.piece_moves(attacker.square).has(king.square):
+				return "escape square %s is attacked by the piece on %s (escape events %s)" % [
+					to, attacker.square, events.map(func(event: Dictionary) -> String: return event["type"])]
 	return ""
 
 

@@ -29,11 +29,11 @@ func _start_real_match() -> void:
 	assert_true(await ui.wait_screen("MAP"))
 	assert_eq(Game.run.collection.size(), 16)
 	var map_view: MapView = ui.find_all(ui.screen(), MapView)[0]
-	var at := map_view.node_position("L1")
+	var at := map_view.node_position("M1")
 	ui.click(map_view, at)
 	ui.click(map_view, at)  # double click on the map node: refused, travels once
 	assert_true(await ui.wait_screen("MATCH_SETUP"))
-	assert_eq(Game.run.visited, ["L1"] as Array[String])
+	assert_eq(Game.run.visited, ["M1"] as Array[String])
 	var start := ui.button("Start match")
 	assert_true(ui.press(start))
 	ui.force_press(start)  # double press: build_match_setup refused the second time
@@ -52,7 +52,7 @@ func test_input_during_the_opponent_turn_does_nothing() -> void:
 	assert_true(await ui.until(func() -> bool: return game.current_side() == ChessMatch.OPPONENT and ui.screen().is_busy()))
 	var checks := 0
 	# Hammer the UI on every frame of the opponent's turn.
-	while game.current_side() == ChessMatch.OPPONENT and not game.is_over():
+	while game.current_side() == ChessMatch.OPPONENT and not game.is_over() and game.pending_escape_side() != ChessMatch.PLAYER:
 		var hand_before := ui.hand_uids()
 		var energy_before := game.energy(ChessMatch.PLAYER)
 		assert_true(end_turn.disabled, "End turn is disabled during the opponent's turn")
@@ -69,13 +69,15 @@ func test_input_during_the_opponent_turn_does_nothing() -> void:
 		assert_eq(game.energy(ChessMatch.PLAYER), energy_before)
 		for view: CardView in ui.hand_views():
 			assert_false(view.is_selected, "no card gets selected")
+		for view: CardView in ui.screen()._card_views:
+			assert_false(view.is_playable, "held cards look unplayable during the opponent's turn")
 		var board := ui.board()
 		assert_eq(board.targets, [] as Array[Vector2i], "no targets highlighted")
 		assert_eq(board.selected, NO_SQUARE, "no piece selected")
 		checks += 1
 		await ui.frames(1)
 	assert_gt(checks, 0, "the opponent's turn took at least a frame")
-	assert_true(await ui.wait_match_idle())
+	assert_true(await ui.wait_player_turn())
 	if not game.is_over():
 		assert_eq(game.current_round(), round_before + 1, "the double End turn passed exactly one turn")
 		assert_eq(game.current_side(), ChessMatch.PLAYER)
@@ -140,7 +142,8 @@ func test_redraw_button_only_enabled_when_can_redraw() -> void:
 	var end_turn := ui.button("End turn", ui.screen())
 	assert_true(game.can_redraw())
 	assert_false(redraw.disabled, "nothing playable: Redraw is enabled")
-	assert_eq(end_turn.text, "End turn (nothing playable)")
+	assert_eq(end_turn.text, MatchView.END_TURN_STUCK)
+	assert_true(end_turn.text.begins_with("End turn"), "the label keeps its prefix")
 	# Each press is one redraw (repeatable while affordable, D8) until energy runs out.
 	for energy_left in [2, 1, 0]:
 		var hand_before := ui.hand_uids()
@@ -194,7 +197,15 @@ func test_card_first_and_piece_first_play_the_expected_card() -> void:
 	_hover(board, Vector2i(1, 2))
 	assert_true(ui.hand_views()[ui.hand_index("pawn")].is_highlighted, "hovering the target previews the Pawn card")
 	assert_false(ui.hand_views()[ui.hand_index("move")].is_highlighted)
+	var hand_size := ui.hand_views().size()
 	ui.click_square(Vector2i(1, 2))
+	# The played card leaves the hand at once: no gap, and the key caps renumber.
+	assert_true(ui.screen().is_busy())
+	var playing: Array = ui.screen()._card_views
+	assert_eq(playing.size(), hand_size - 1, "the played card left the hand before the move plays")
+	for i in playing.size():
+		assert_eq((playing[i] as CardView).key_hint, str(i + 1), "key caps renumber at once")
+		assert_ne((playing[i] as CardView).card.uid, pawn_card.uid)
 	assert_true(await ui.wait_match_idle())
 	assert_false(ui.hand_uids().has(pawn_card.uid), "the Pawn card was played")
 	assert_true(ui.hand_uids().has(move_card.uid), "Move stays in hand")

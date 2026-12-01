@@ -3,13 +3,17 @@ extends GutTest
 
 const SimDriver := preload("res://tools/sim/sim_driver.gd")
 const H := preload("res://tests/unit/match/match_helper.gd")
-const SMOKE_DIR := "user://sim/smoke/"
 const SMOKE_RUNS := 5
 const REAL_META_PATH := "user://meta.json"
+
+## This process's own folder (SimDriver writes only under user://sim/), so parallel
+## GUT runs never wipe each other's sim logs.
+var SMOKE_DIR := "user://sim/smoke_p%d/" % OS.get_process_id()
 
 
 func after_all() -> void:
 	SimDriver.remove_dir(SMOKE_DIR)
+	DirAccess.remove_absolute("user://sim/")  # only once empty
 
 
 func test_sim_runs_finish_without_failures() -> void:
@@ -22,6 +26,8 @@ func test_sim_runs_finish_without_failures() -> void:
 	assert_eq(driver.failure_count(), 0)
 	assert_eq(driver.stats["runs"], SMOKE_RUNS)
 	assert_gte(driver.stats["matches"], SMOKE_RUNS, "every run plays at least one match")
+	assert_gt(driver.stats["checks"], 0, "checks happen")
+	assert_gt(driver.stats["escapes"] + driver.stats["escapes_declined"], 0, "and get answered")
 	assert_eq(_run_log_count(SMOKE_DIR + "logs/"), SMOKE_RUNS)
 	assert_eq(_read(REAL_META_PATH), real_meta_before, "the real meta.json is never touched")
 

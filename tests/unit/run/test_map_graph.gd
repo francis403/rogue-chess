@@ -31,8 +31,9 @@ func test_every_next_id_exists() -> void:
 			assert_true(map.has_node(next_id), "%s -> %s exists" % [id, next_id])
 
 
-func test_start_nodes_are_on_floor_one() -> void:
-	assert_eq(map.start_nodes().size(), 3)
+func test_single_start_node_is_the_centre_of_floor_one() -> void:
+	assert_eq(map.start_nodes(), ["M1"] as Array[String])
+	assert_eq(map.node("M1")["lane"], 1)
 	for id in map.start_nodes():
 		assert_eq(map.node(id)["floor"], 1)
 
@@ -75,15 +76,15 @@ func test_floor_one_and_two_are_easy_and_later_are_medium() -> void:
 
 func test_available_nodes() -> void:
 	assert_eq(map.available_nodes(""), map.start_nodes())
-	assert_eq(map.available_nodes("L1"), ["L2", "M2"] as Array[String])
+	assert_eq(map.available_nodes("M1"), ["L2", "M2", "R2"] as Array[String])
 	assert_eq(map.available_nodes("BOSS"), [] as Array[String])
 	assert_eq(map.available_nodes("NOPE"), [] as Array[String])
 
 
 func test_node_info_is_a_copy() -> void:
-	var info := map.node("L1")
+	var info := map.node("M1")
 	info["type"] = "shop"
-	assert_eq(map.node("L1")["type"], "match")
+	assert_eq(map.node("M1")["type"], "match")
 	assert_eq(map.node("NOPE"), {})
 
 

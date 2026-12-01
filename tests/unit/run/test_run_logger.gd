@@ -3,13 +3,16 @@ extends GutTest
 const Helper := preload("res://tests/unit/run/run_test_helper.gd")
 
 var dir: String
+var _saved_pool_size: int
 
 
 func before_each() -> void:
 	dir = Helper.temp_dir("logger")
+	_saved_pool_size = Helper.set_pool_size(100)  # the logged run deploys chosen pieces
 
 
 func after_each() -> void:
+	Helper.set_pool_size(_saved_pool_size)
 	Helper.remove_dir(dir)
 
 
@@ -21,10 +24,10 @@ func _log_files() -> Array[String]:
 	return files
 
 
-## A run: win L1 (take a reward), shop, win L3 with an upgraded knight, lose L4.
+## A run: win M1 (take a reward), shop, win L3 with an upgraded knight, lose L4.
 func _play_logged_run() -> RunSession:
 	var session := Helper.started_session(dir, 4242)
-	Helper.play_node(session, "L1", 0)
+	Helper.play_node(session, "M1", 0)
 	session.take_reward(0)
 	session.choose_node("L2")
 	session.points = 10
@@ -66,7 +69,7 @@ func test_every_match_is_logged() -> void:
 	var matches: Array = run_log["matches"]
 	assert_eq(matches.size(), 3)
 	assert_eq(matches.map(func(m: Dictionary) -> String: return m["result"]), ["win", "win", "loss"])
-	assert_eq(matches.map(func(m: Dictionary) -> String: return m["node"]), ["L1", "L3", "L4"])
+	assert_eq(matches.map(func(m: Dictionary) -> String: return m["node"]), ["M1", "L3", "L4"])
 	assert_eq(matches[0]["opponent"], "easy")
 	assert_eq(matches[2]["opponent"], "medium")
 	for match_entry in matches:
@@ -132,7 +135,7 @@ func test_stats_aggregate_across_runs() -> void:
 
 func test_boss_win_is_counted() -> void:
 	var session := Helper.started_session(dir)
-	for node_id in ["L1", "L3", "L4", "L6"]:
+	for node_id in ["M1", "L3", "L4", "L6"]:
 		if node_id == "L3":
 			session.choose_node("L2")
 			session.leave_shop()
@@ -151,7 +154,7 @@ func test_corrupt_stats_file_is_replaced() -> void:
 	var file := FileAccess.open(dir + "logs/stats.json", FileAccess.WRITE)
 	file.store_string("garbage")
 	file.close()
-	Helper.play_node(Helper.started_session(dir), "L1", 1)
+	Helper.play_node(Helper.started_session(dir), "M1", 1)
 	assert_eq(int(Helper.read_json(dir + "logs/stats.json")["runs"]), 1)
 
 

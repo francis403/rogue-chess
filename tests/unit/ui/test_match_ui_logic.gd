@@ -59,7 +59,57 @@ func test_event_text_names_squares() -> void:
 
 func test_redraw_leaves_a_play_compares_with_cheapest_deck_card() -> void:
 	var deck := H.cards(["rook", "queen", "knight"])
-	assert_true(MatchUiLogic.redraw_leaves_a_play(2, 1, deck), "1 energy left pays for the knight")
-	assert_false(MatchUiLogic.redraw_leaves_a_play(1, 1, deck), "0 energy left pays for nothing")
-	assert_true(MatchUiLogic.redraw_leaves_a_play(1, 1, H.cards(["pawn:cheaper"])), "a 0-cost card counts")
-	assert_false(MatchUiLogic.redraw_leaves_a_play(3, 1, []))
+	assert_true(MatchUiLogic.redraw_leaves_a_play(2, 1, deck, true), "1 energy left pays for the knight")
+	assert_false(MatchUiLogic.redraw_leaves_a_play(1, 1, deck, true), "0 energy left pays for nothing")
+	assert_true(MatchUiLogic.redraw_leaves_a_play(1, 1, H.cards(["pawn:cheaper"]), true), "a 0-cost card counts")
+	assert_false(MatchUiLogic.redraw_leaves_a_play(3, 1, [], true))
+	var scouts := H.cards(["scout:cheaper", "rook"])
+	assert_true(MatchUiLogic.redraw_leaves_a_play(1, 1, scouts, true), "a 0-cost Scout counts while cards are hidden")
+	assert_false(MatchUiLogic.redraw_leaves_a_play(1, 1, scouts, false), "not when nothing is hidden")
+
+
+func _checking_game() -> ChessMatch:
+	# The player's rook gives check along the file; the opponent king can step aside.
+	var game := H.make([H.piece("king", Vector2i(0, 0)), H.piece("rook", Vector2i(3, 1))],
+		[H.piece("king", Vector2i(2, 5))], ["rook", "rook", "rook", "rook", "rook"])
+	game.play(H.card_index(game, "rook"), Vector2i(3, 1), Vector2i(2, 1))
+	return game
+
+
+func test_next_turn_energy_counts_pending_escapes() -> void:
+	var game := _checking_game()
+	assert_eq(game.pending_escape_side(), ChessMatch.OPPONENT)
+	assert_eq(MatchUiLogic.next_turn_energy(game, ChessMatch.OPPONENT), 3)
+	assert_eq(MatchUiLogic.next_turn_energy(game, ChessMatch.OPPONENT, 1), 2)
+	game.escape(game.escape_squares()[0])
+	assert_eq(MatchUiLogic.next_turn_energy(game, ChessMatch.OPPONENT), 2)
+
+
+func test_escape_targets_split_moves_and_captures() -> void:
+	var game := _checking_game()
+	var targets := MatchUiLogic.escape_targets(game)
+	assert_eq(targets["captures"], [] as Array[Vector2i])
+	assert_eq(H.sorted(targets["moves"]), H.sorted(game.escape_squares()))
+	assert_false(targets["moves"].is_empty())
+
+
+func test_event_text_for_check_and_escape() -> void:
+	var names := ["You", "Rex"]
+	var check := {"type": "check", "side": 1, "king_square": Vector2i(2, 5), "can_escape": true}
+	assert_eq(EventText.describe(check, names), "Check! Rex's king on c6 is attacked")
+	var escape := {"type": "escape", "side": 1, "from": Vector2i(2, 5), "to": Vector2i(3, 5), "cost": 1}
+	assert_string_contains(EventText.describe(escape, names), "c6 → d6")
+	assert_eq(EventText.describe({"type": "escape_declined", "side": 0}, names), "You stayed in check")
+
+
+func test_unplayable_reason_for_energy_and_move_cards() -> void:
+	var game := _game(["queen", "rook", "move", "pawn", "pawn"], [H.piece("queen", Vector2i(2, 1)), H.piece("rook", Vector2i(4, 0))])
+	game.play(H.card_index(game, "rook"), Vector2i(4, 0), Vector2i(4, 3))
+	# 3 energy - 2 for the rook leaves 1: the queen (3) is too dear.
+	assert_string_contains(MatchUiLogic.unplayable_reason(game, H.card_index(game, "queen")), "Not enough energy")
+	assert_eq(MatchUiLogic.unplayable_reason(game, H.card_index(game, "move")), "", "Move is still playable")
+
+
+func test_escape_cost_comes_from_config() -> void:
+	assert_eq(MatchUiLogic.escape_cost(), int(GameConfig.value("match", "check_escape_cost")))
+	assert_gt(MatchUiLogic.escape_cost(), 0)

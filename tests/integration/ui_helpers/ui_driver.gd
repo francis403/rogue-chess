@@ -2,11 +2,17 @@ extends RefCounted
 ## Drives the real main scene like a player: presses Buttons, clicks tiles, cards,
 ## map nodes and board squares through the widgets' own input handlers, and waits
 ## (in real time, with Engine.time_scale raised) for animations and opponent turns.
-## Never touches user://meta.json: storage goes to a temp folder under user://.
+## Never touches user://meta.json or user://settings.json: storage and settings go
+## to a temp folder of this process (tests/hooks/test_tmp.gd), so parallel GUT runs
+## never share meta files or run logs. Matches run at DEFAULT_SPEED ("fast": every
+## animation step still plays, in about half the time); pass "normal" to start()
+## to cover the real timings.
 
+const TestTmp := preload("res://tests/hooks/test_tmp.gd")
 const MAIN_SCENE := "res://scenes/main.tscn"
 const TIME_SCALE := 40.0
 const DEFAULT_TIMEOUT_MSEC := 15000
+const DEFAULT_SPEED := "fast"
 
 var main: Control
 var temp_dir: String
@@ -17,20 +23,25 @@ var failures: Array[String] = []
 var _tree: SceneTree
 var _host: Node
 var _old_time_scale: float = 1.0
+var _old_settings_path: String = ""
 var _saved_random_chance: Dictionary = {}
 
 
 func _init(host: Node, dir_name: String) -> void:
 	_host = host
 	_tree = host.get_tree()
-	temp_dir = "user://ui_test_tmp/%s/" % dir_name
+	temp_dir = TestTmp.dir("ui/" + dir_name)
 	brain_rng.seed = 7
 
 
-## Fresh temp storage, optional pre-seeded unlocks, main scene instanced, faster clock.
-func start(unlocked_sets: Array = [], unlocked_artifacts: Array = []) -> void:
+## Fresh temp storage and settings (at `anim_speed`), optional pre-seeded unlocks,
+## main scene instanced, faster clock.
+func start(unlocked_sets: Array = [], unlocked_artifacts: Array = [], anim_speed: String = DEFAULT_SPEED) -> void:
 	remove_dir(temp_dir)
 	DirAccess.make_dir_recursive_absolute(temp_dir)
+	_old_settings_path = Settings.path
+	Settings.use_path(settings_path())
+	Settings.set_value("anim_speed", anim_speed)
 	if not unlocked_sets.is_empty() or not unlocked_artifacts.is_empty():
 		var meta := MetaStore.new(meta_path())
 		for set_id: String in unlocked_sets:
@@ -58,8 +69,11 @@ func stop() -> void:
 	Game.run = null
 	Game.match_setup = {}
 	Game.use_storage(MetaStore.DEFAULT_PATH, RunLogger.DEFAULT_DIR)
+	# Back to the suite's temp settings (the GUT pre-run hook); loading never saves.
+	if _old_settings_path != "":
+		Settings.use_path(_old_settings_path)
 	remove_dir(temp_dir)
-	DirAccess.remove_absolute(temp_dir.get_base_dir().get_base_dir())  # the shared parent, once empty
+	DirAccess.remove_absolute(TestTmp.dir("ui"))  # the parent, once empty
 
 
 ## Test seam for "set up an easy win": every opponent plays uniformly random legal
@@ -82,6 +96,10 @@ func restore_opponents() -> void:
 
 func meta_path() -> String:
 	return temp_dir + "meta.json"
+
+
+func settings_path() -> String:
+	return temp_dir + "settings.json"
 
 
 func log_dir() -> String:
@@ -165,7 +183,8 @@ func force_press(node: Button) -> void:
 	node.pressed.emit()
 
 
-## A left click delivered to the control's own _gui_input at a local position.
+## A left click (press, then release) delivered to the control's own _gui_input
+## at a local position. Most widgets act on the press; roster rows on the release.
 func click(control: Control, local: Vector2 = Vector2(-1, -1)) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
@@ -173,6 +192,10 @@ func click(control: Control, local: Vector2 = Vector2(-1, -1)) -> void:
 	event.position = local if local.x >= 0.0 else control.size / 2.0
 	event.global_position = control.get_global_transform() * event.position
 	control._gui_input(event)
+	if is_instance_valid(control) and control.is_inside_tree():
+		var release := event.duplicate() as InputEventMouseButton
+		release.pressed = false
+		control._gui_input(release)
 
 
 func right_click(control: Control) -> void:
@@ -185,14 +208,25 @@ func right_click(control: Control) -> void:
 
 ## Presses Esc through the viewport (so _unhandled_input handlers see it).
 func press_escape() -> void:
+	press_key(KEY_ESCAPE)
+
+
+## Presses and releases a key through the viewport, like a keyboard: the focused
+## control, then shortcut and unhandled-input handlers (overlays first) see it.
+func press_key(keycode: Key) -> void:
 	var event := InputEventKey.new()
-	event.keycode = KEY_ESCAPE
-	event.physical_keycode = KEY_ESCAPE
+	event.keycode = keycode
+	event.physical_keycode = keycode
 	event.pressed = true
 	main.get_viewport().push_input(event)
 	var release := event.duplicate()
 	release.pressed = false
 	main.get_viewport().push_input(release)
+
+
+## Overlays (settings, deck, collection) currently open above the screen.
+func overlays() -> Array:
+	return main.get_node("%OverlayHost").get_children().filter(func(node: Node) -> bool: return not node.is_queued_for_deletion())
 
 
 # --- Title / set / artifacts / map ------------------------------------------------
@@ -245,7 +279,7 @@ func build_roster(entries: Array) -> void:
 
 func _benched_row(piece_type: String) -> RosterRow:
 	for row: RosterRow in find_all(screen(), RosterRow):
-		if row.piece.type == piece_type and not _on_roster_board(row.piece):
+		if row.piece != null and row.piece.type == piece_type and not _on_roster_board(row.piece):
 			return row
 	return null
 
@@ -261,9 +295,9 @@ func board() -> BoardView:
 	return boards[0] if not boards.is_empty() else null
 
 
-## The player's hand views in hand order (opponent card backs excluded).
+## The player's hand views in hand order (the opponent's hand row excluded).
 func hand_views() -> Array:
-	return find_all(screen(), CardView).filter(func(view: CardView) -> bool: return not view.is_back)
+	return find_all(screen(), CardView).filter(func(view: CardView) -> bool: return view.is_interactive)
 
 
 func click_square(square: Vector2i) -> void:
@@ -279,16 +313,44 @@ func game() -> ChessMatch:
 	return screen().game
 
 
-## True once the match screen waits for the player (or the match is over and the overlay is up).
+## True once the match screen waits for the player: their turn, their check-escape
+## prompt, or the match-over overlay.
 func match_idle() -> bool:
 	if main.current_screen_name != "MATCH" or not is_instance_valid(main.current_screen):
 		return false
 	var match_screen: Control = main.current_screen
 	if match_screen.game == null or match_screen.is_busy():
 		return false
-	if match_screen.game.is_over():
+	var match_game: ChessMatch = match_screen.game
+	if match_game.is_over():
 		return match_over_button() != null
-	return match_screen.game.current_side() == ChessMatch.PLAYER
+	if match_game.pending_escape_side() != -1:
+		return match_game.pending_escape_side() == ChessMatch.PLAYER
+	return match_game.current_side() == ChessMatch.PLAYER
+
+
+## Waits for the player's own turn (or the match end), pressing Stay on every escape prompt.
+func wait_player_turn() -> bool:
+	for i in 20:
+		if not await wait_match_idle():
+			return false
+		if not escape_prompt_up():
+			return true
+		press(button("Stay", screen()))
+	return false
+
+
+func escape_prompt_up() -> bool:
+	return match_idle() and not game().is_over() and game().pending_escape_side() == ChessMatch.PLAYER
+
+
+## Answers the player's escape prompt the way `brain` decides: click the escape square or press Stay.
+func answer_escape(brain: MatchAI) -> void:
+	var action := brain.choose_action(game())
+	if action.get("kind", "") == "escape":
+		click_square(action["to"])
+	else:
+		press(button("Stay", screen()))
 
 
 func wait_match_idle() -> bool:
@@ -316,13 +378,18 @@ func ui_play(play: Dictionary, card_first: bool = true) -> void:
 ## Plays the player's whole turn with a MatchAI brain, clicking every action through the UI.
 ## Alternates card-first and piece-first and checks each click played the expected card.
 ## Returns false if the screen stops responding.
+## Check-escape prompts met on the way (during either turn) are answered by the brain too.
 func play_turn_with_brain(brain: MatchAI) -> bool:
-	var turn := game().current_round()
 	var actions := 0
-	while match_idle() and not game().is_over() and game().current_round() == turn and actions < 30:
+	while match_idle() and not game().is_over() and actions < 40:
+		actions += 1
+		if escape_prompt_up():
+			answer_escape(brain)
+			if not await wait_match_idle():
+				return false
+			continue
 		check_idle_invariants()
 		var action := brain.choose_action(game())
-		actions += 1
 		match action["kind"]:
 			"play":
 				var card_first := actions % 2 == 1
@@ -338,6 +405,7 @@ func play_turn_with_brain(brain: MatchAI) -> bool:
 				press(button("Redraw", screen()))
 			_:
 				press(button("End turn", screen()))
+				return await wait_match_idle()
 		if not await wait_match_idle():
 			return false
 	return true
@@ -345,7 +413,7 @@ func play_turn_with_brain(brain: MatchAI) -> bool:
 
 ## Records a failure when the card the click flow should have played is still in hand.
 func _check_played(card: CardData, energy_before: int, card_first: bool) -> void:
-	if game().is_over() or game().current_side() != ChessMatch.PLAYER:
+	if game().is_over() or game().current_side() != ChessMatch.PLAYER or game().pending_escape_side() != -1:
 		return
 	var flow := "card-first" if card_first else "piece-first"
 	for in_hand: CardData in game().hand(ChessMatch.PLAYER):
@@ -386,8 +454,9 @@ func player_brain(depth: int = 2) -> MatchAI:
 
 ## Shows the real match screen with a hand-made ChessMatch setup (needs a run for the HUD).
 ## Pieces: [type, x, y, upgrade?]; cards: "type" or "type:upgrade". A deck of exactly
-## 5 cards is the whole opening hand.
-func show_crafted_match(player: Array, opponent: Array, player_deck: Array, opponent_deck: Array) -> bool:
+## 5 cards is the whole opening hand. `hidden_cards` sets how many opponent cards
+## are hidden (-1: the default, config/match.json).
+func show_crafted_match(player: Array, opponent: Array, player_deck: Array, opponent_deck: Array, hidden_cards: int = -1) -> bool:
 	Game.match_setup = {
 		"seed": 5,
 		"holes": [] as Array[Vector2i],
@@ -395,6 +464,8 @@ func show_crafted_match(player: Array, opponent: Array, player_deck: Array, oppo
 		"opponent": {"id": "easy", "name": "Rookie Rex", "difficulty": "Easy", "search_depth": 1, "random_chance": 0.0,
 			"roster": _roster(opponent), "deck": _cards(opponent_deck), "artifacts": [] as Array[String]},
 	}
+	if hidden_cards >= 0:
+		Game.match_setup["opponent"]["hidden_cards"] = hidden_cards
 	main.show_screen("MATCH")
 	return await wait_match_idle()
 

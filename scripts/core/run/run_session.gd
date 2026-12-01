@@ -8,6 +8,7 @@ extends RefCounted
 enum Phase { SET_SELECT, ARTIFACT_SELECT, MAP, MATCH_SETUP, MATCH, REWARD, SHOP, COACHING, RUN_END }
 
 const PLAYER := 0
+const FILES := "abcdef"
 
 var run_seed: int
 var phase: Phase = Phase.SET_SELECT
@@ -24,17 +25,24 @@ var meta: MetaStore
 var logger: RunLogger
 
 var _rng := RandomNumberGenerator.new()
+## Draws the deploy pools only, so the pool never shifts the run's other rolls (D80).
+var _pool_rng := RandomNumberGenerator.new()
 var _roster_log: Array[Dictionary] = []
 var _reward_offers: Array[CardData] = []
 var _shop: Dictionary = {}
 var _coaching: Array[Dictionary] = []
 var _result: String = ""
 var _unlock: Dictionary = {}
+var _opponent: Dictionary = {}
+var _holes: Array[Vector2i] = []
+var _pool: Array[PieceData] = []
+var _piece_removes_left: int = 0
 
 
 func _init(seed_value: int, meta_store: MetaStore = null, run_logger: RunLogger = null) -> void:
 	run_seed = seed_value
 	_rng.seed = seed_value
+	_pool_rng.seed = hash("deploy_pool:%d" % seed_value)
 	meta = meta_store if meta_store != null else MetaStore.new()
 	logger = run_logger if run_logger != null else RunLogger.new()
 	map = MapGraph.new()
@@ -140,36 +148,132 @@ func choose_node(node_id: String) -> Dictionary:
 			_generate_coaching()
 			phase = Phase.COACHING
 		_:
+			_opponent = _opponent_setup(map.node(node_id)["opponent"])
+			_holes = _roll_holes()
+			_pool = _draw_pool()
 			phase = Phase.MATCH_SETUP
 	return _ok()
+
+
+## The holes the coming match will have (D75), fixed when the run enters MATCH_SETUP.
+func match_holes() -> Array[Vector2i]:
+	if phase != Phase.MATCH_SETUP:
+		return []
+	return _holes.duplicate()
 
 
 func deploy_budget() -> int:
 	return int(GameConfig.value("match", "deploy_budget"))
 
 
-## King plus as many pawns as configured, then the most valuable pieces that fit.
+## The pieces the player may deploy (D78): in MATCH_SETUP the king plus the pool
+## drawn by choose_node(), in collection order; in any other phase no pool is
+## drawn, so the whole collection counts (rosters checked ahead of a match).
+func deploy_pool() -> Array[PieceData]:
+	if phase != Phase.MATCH_SETUP:
+		return collection.duplicate()
+	var pool: Array[PieceData] = []
+	var king := _find_king()
+	if king != null:
+		pool.append(king)
+	pool.append_array(_pool)
+	return pool
+
+
+## N, the number of non-king pieces drawn into each pool (D79): economy.json deploy_pool.size,
+## plus every owned artifact's `pool_bonus` (Deep Bench, D87), at least 1.
+func pool_size() -> int:
+	var size := int(GameConfig.data("economy")["deploy_pool"]["size"])
+	var artifacts_cfg: Dictionary = GameConfig.data("artifacts")["artifacts"]
+	for artifact_id in artifacts:
+		size += int(artifacts_cfg[artifact_id].get("pool_bonus", 0))
+	return maxi(size, 1)
+
+
+## True while the piece holds an upgrade that puts it in every pool (D81).
+func is_guaranteed(piece: PieceData) -> bool:
+	return piece.upgrade == "guaranteed"
+
+
+## The one draw-weight hook (D82): how likely `piece` is to be drawn into a pool,
+## relative to the others. 1.0 by default (uniform). Multiplied by its upgrade's
+## `upgrades.json: piece.<id>.draw_weight` and, for every owned artifact,
+## `artifacts.json: artifacts.<id>.draw_weights.<piece type>`. 0 or less: never drawn.
+func draw_weight(piece: PieceData) -> float:
+	var weight := 1.0
+	if piece.upgrade != "":
+		weight *= float(GameConfig.data("upgrades")["piece"][piece.upgrade].get("draw_weight", 1.0))
+	var artifacts_cfg: Dictionary = GameConfig.data("artifacts")["artifacts"]
+	for artifact_id in artifacts:
+		weight *= float(artifacts_cfg[artifact_id].get("draw_weights", {}).get(piece.type, 1.0))
+	return weight
+
+
+## The player's king square without the Travel Throne (D72).
+func king_square() -> Vector2i:
+	var square: Array = GameConfig.value("match", "king_square")
+	return Vector2i(int(square[0]), int(square[1]))
+
+
+## True while the player owns the Travel Throne: the king may start anywhere on the back rows (D73).
+func has_free_king() -> bool:
+	return artifacts.has("free_king")
+
+
+## The squares this piece may start on, ignoring occupancy (D71–D73): pawns on
+## `pawn_rank`, other pieces on `piece_rank`, the king on king_square() (any back-row square with the Travel Throne).
+func allowed_deploy_squares(piece: PieceData) -> Array[Vector2i]:
+	if piece.type == "pawn":
+		return _rank_squares(_pawn_rank())
+	if piece.type != "king":
+		return _rank_squares(_piece_rank())
+	if has_free_king():
+		return _deploy_squares()
+	var squares: Array[Vector2i] = [king_square()]
+	return squares
+
+
+## "" if the piece may start on the square, else the player-facing reason (D77).
+func deploy_square_error(piece: PieceData, square: Vector2i) -> String:
+	if allowed_deploy_squares(piece).has(square):
+		return ""
+	if piece.type == "pawn":
+		return "Pawns can only start on rank %d" % (_pawn_rank() + 1)
+	if piece.type != "king":
+		return "Your %s can only start on rank %d" % [piece.type, _piece_rank() + 1]
+	if has_free_king():
+		return "Your king can only start on ranks 1-%d" % _deploy_rows()
+	return "Your king starts on %s. The %s (shop) lets you move it" % [_square_name(king_square()), _artifact_name("free_king")]
+
+
+## King on king_square(), up to the configured pawns (upgraded first) on the pawn rank,
+## then the most valuable pieces that fit on the piece rank (D74). Both ranks fill centre-out.
 func default_roster() -> Array[Dictionary]:
 	var roster: Array[Dictionary] = []
 	var king := _find_king()
 	if king == null:
 		return roster
+	roster.append({"piece": king, "square": king_square()})
 	var budget := deploy_budget()
-	var max_pieces := _deploy_squares().size() - 1
-	var picked: Array[PieceData] = []
-	var pawn_target := int(GameConfig.data("economy")["default_roster"]["pawns"])
-	for piece in collection:
-		if piece.type == "pawn" and picked.size() < pawn_target and piece.deploy_cost() <= budget:
-			picked.append(piece)
+	var pawn_squares := _auto_squares(_pawn_rank())
+	# Never more than the quota, so the pawn rank can't run out of squares either.
+	pawn_squares.resize(mini(pawn_squares.size(), int(GameConfig.data("economy")["default_roster"]["pawns"])))
+	var pool := deploy_pool()
+	var pawns := pool.filter(func(p: PieceData) -> bool: return p.type == "pawn" and p.upgrade != "")
+	pawns.append_array(pool.filter(func(p: PieceData) -> bool: return p.type == "pawn" and p.upgrade == ""))
+	for piece: PieceData in pawns:
+		if not pawn_squares.is_empty() and piece.deploy_cost() <= budget:
+			roster.append({"piece": piece, "square": pawn_squares.pop_front()})
 			budget -= piece.deploy_cost()
-	# Extra pawns are left out: the pawn quota alone decides the pawn wall (D50).
-	var others := collection.filter(func(p: PieceData) -> bool: return p.type != "king" and p.type != "pawn")
+	# Extra pawns are left out: the pawn quota alone decides the pawn wall (D74).
+	var piece_squares := _auto_squares(_piece_rank())
+	var others := pool.filter(func(p: PieceData) -> bool: return p.type != "king" and p.type != "pawn")
 	others.sort_custom(_is_better_pick)
 	for piece: PieceData in others:
-		if picked.size() < max_pieces and piece.deploy_cost() <= budget:
-			picked.append(piece)
+		if not piece_squares.is_empty() and piece.deploy_cost() <= budget:
+			roster.append({"piece": piece, "square": piece_squares.pop_front()})
 			budget -= piece.deploy_cost()
-	return _place(king, picked)
+	return roster
 
 
 func validate_roster(roster: Array) -> Dictionary:
@@ -183,13 +287,16 @@ func validate_roster(roster: Array) -> Dictionary:
 		var owned := _collection_piece(entry["piece"].uid)
 		if owned == null:
 			return _fail("Piece is not in your collection")
+		if not deploy_pool().has(owned):
+			return _fail("Your %s is not in this match's pool" % owned.type)
 		if used_uids.has(owned.uid):
 			return _fail("Piece picked twice")
 		var square: Vector2i = entry["square"]
-		if not _deploy_squares().has(square):
-			return _fail("Square %s is outside your back rows" % str(square))
+		var placement_error := deploy_square_error(owned, square)
+		if not placement_error.is_empty():
+			return _fail(placement_error)
 		if used_squares.has(square):
-			return _fail("Two pieces on square %s" % str(square))
+			return _fail("Two pieces on square %s" % _square_name(square))
 		used_uids.append(owned.uid)
 		used_squares.append(square)
 		cost += owned.deploy_cost()
@@ -202,6 +309,7 @@ func validate_roster(roster: Array) -> Dictionary:
 
 
 ## Returns the setup for ChessMatch.new(), or {"ok": false, "error": ...} on failure.
+## The opponent and the holes are the ones fixed by choose_node() (D75).
 func build_match_setup(roster: Array) -> Dictionary:
 	var error := _phase_error(Phase.MATCH_SETUP)
 	if not error.is_empty():
@@ -224,7 +332,8 @@ func build_match_setup(roster: Array) -> Dictionary:
 	return {
 		"seed": _rng.randi(),
 		"player": {"roster": player_roster, "deck": player_deck, "artifacts": artifacts.duplicate()},
-		"opponent": _opponent_setup(map.node(current_node)["opponent"]),
+		"opponent": _opponent.duplicate(true),
+		"holes": _holes.duplicate(),
 	}
 
 
@@ -290,7 +399,10 @@ func skip_reward() -> Dictionary:
 
 
 ## {"cards": [{"card", "price", "sold"}], "pieces": [{"piece", "price", "sold"}],
-##  "remove_price": int, "removes_left": int}. Generated once per visit.
+##  "artifacts": [{"id", "price", "sold"}], "upgrades": [{"piece", "upgrade", "upgrade_name", "price", "sold"}],
+##  "remove_price": int, "removes_left": int}.
+## Generated once per visit; "artifacts" lists the artifact_pool ids not owned then;
+## "upgrades" puts a shop-only upgrade on a collection piece (D81).
 func shop_offers() -> Dictionary:
 	return _shop.duplicate(true) if phase == Phase.SHOP else {}
 
@@ -322,6 +434,47 @@ func buy_piece(index: int) -> Dictionary:
 	offer["sold"] = true
 	collection.append(offer["piece"])
 	logger.log_event("purchase_piece", {"node": current_node, "piece": offer["piece"].to_dict(), "price": offer["price"]})
+	return _ok()
+
+
+## Buys a shop artifact (D73): it joins `artifacts` for the rest of the run.
+func buy_artifact(index: int) -> Dictionary:
+	var error := _phase_error(Phase.SHOP)
+	if not error.is_empty():
+		return error
+	error = _offer_error(_shop["artifacts"], index)
+	if not error.is_empty():
+		return error
+	var offer: Dictionary = _shop["artifacts"][index]
+	# Defensive: offers leave out owned artifacts, and a bought offer is sold.
+	if artifacts.has(offer["id"]):
+		return _fail("You already own the %s" % _artifact_name(offer["id"]))
+	points -= offer["price"]
+	offer["sold"] = true
+	artifacts.append(offer["id"])
+	logger.set_artifacts(artifacts)
+	logger.log_event("purchase_artifact", {"node": current_node, "artifact": offer["id"], "price": offer["price"]})
+	return _ok()
+
+
+## Buys a shop upgrade offer (D81): its upgrade goes on the offered collection piece.
+func buy_upgrade(index: int) -> Dictionary:
+	var error := _phase_error(Phase.SHOP)
+	if not error.is_empty():
+		return error
+	error = _offer_error(_shop["upgrades"], index)
+	if not error.is_empty():
+		return error
+	var offer: Dictionary = _shop["upgrades"][index]
+	var piece: PieceData = offer["piece"]
+	if _collection_piece(piece.uid) == null:
+		return _fail("Piece is not in your collection")
+	if piece.upgrade != "":
+		return _fail("This piece already has an upgrade")
+	points -= offer["price"]
+	offer["sold"] = true
+	piece.upgrade = offer["upgrade"]
+	logger.log_event("purchase_upgrade", {"node": current_node, "piece": piece.to_dict(), "price": offer["price"]})
 	return _ok()
 
 
@@ -363,6 +516,47 @@ func coaching_offers() -> Array[Dictionary]:
 	if phase != Phase.COACHING:
 		return []
 	return _coaching.duplicate(true)
+
+
+## {"price": int, "removes_left": int, "min_pieces": int}: coaching's piece removal (D83). Empty outside COACHING.
+func coaching_removal() -> Dictionary:
+	if phase != Phase.COACHING:
+		return {}
+	return {
+		"price": int(GameConfig.data("economy")["coaching"]["piece_remove_price"]),
+		"removes_left": _piece_removes_left,
+		"min_pieces": _min_pool_pieces(),
+	}
+
+
+## Coaching (D83): takes a piece out of the collection for good, so it is never drawn again.
+## Never the king, never below deploy_pool.min_pieces non-king pieces.
+func remove_piece(piece_uid: int) -> Dictionary:
+	var error := _phase_error(Phase.COACHING)
+	if not error.is_empty():
+		return error
+	if _piece_removes_left <= 0:
+		return _fail("No piece removals left in this coaching")
+	var piece := _collection_piece(piece_uid)
+	if piece == null:
+		return _fail("Piece is not in your collection")
+	if piece.type == "king":
+		return _fail("You can't remove your king")
+	var min_pieces := _min_pool_pieces()
+	if collection.size() - 1 <= min_pieces:
+		return _fail("You can't have fewer than %d pieces besides the king" % min_pieces)
+	var price := int(GameConfig.data("economy")["coaching"]["piece_remove_price"])
+	if points < price:
+		return _fail(_not_enough_points(price))
+	collection.erase(piece)
+	points -= price
+	_piece_removes_left -= 1
+	# A piece removed here may still sit in an open upgrade offer: close it.
+	for offer in _coaching:
+		if offer["item"] == piece and offer["state"] == "open":
+			offer["state"] = "declined"
+	logger.log_event("remove_piece", {"node": current_node, "piece": piece.to_dict(), "price": price})
+	return _ok()
 
 
 func accept_coaching(index: int) -> Dictionary:
@@ -448,37 +642,88 @@ func _build_starting_deck() -> void:
 
 
 func _deploy_squares() -> Array[Vector2i]:
-	var size := int(GameConfig.value("match", "board_size"))
 	var squares: Array[Vector2i] = []
-	for y in int(GameConfig.value("match", "deploy_rows")):
-		for x in size:
-			squares.append(Vector2i(x, y))
+	for y in _deploy_rows():
+		squares.append_array(_rank_squares(y))
 	return squares
 
 
-## Pawns go to the front row centre-out, other pieces to the back row centre-out.
-func _place(king: PieceData, pieces: Array[PieceData]) -> Array[Dictionary]:
-	var size := int(GameConfig.value("match", "board_size"))
-	var front_row := int(GameConfig.value("match", "deploy_rows")) - 1
-	var columns: Array[int] = []
-	for x in size:
-		columns.append(x)
-	var centre := (size - 1) / 2.0
-	columns.sort_custom(func(a: int, b: int) -> bool: return absf(a - centre) < absf(b - centre) or (absf(a - centre) == absf(b - centre) and a < b))
-	var front_squares: Array[Vector2i] = []
-	var back_squares: Array[Vector2i] = []
-	for x in columns:
-		front_squares.append(Vector2i(x, front_row))
-	for y in range(front_row - 1, -1, -1):
-		for x in columns:
-			back_squares.append(Vector2i(x, y))
-	var roster: Array[Dictionary] = [{"piece": king, "square": back_squares.pop_front()}]
-	for piece in pieces:
-		var preferred := front_squares if piece.type == "pawn" else back_squares
-		var fallback := back_squares if piece.type == "pawn" else front_squares
-		var square: Vector2i = preferred.pop_front() if not preferred.is_empty() else fallback.pop_front()
-		roster.append({"piece": piece, "square": square})
-	return roster
+func _rank_squares(rank: int) -> Array[Vector2i]:
+	var squares: Array[Vector2i] = []
+	for x in int(GameConfig.value("match", "board_size")):
+		squares.append(Vector2i(x, rank))
+	return squares
+
+
+## The rank's squares centre-out, without king_square().
+func _auto_squares(rank: int) -> Array[Vector2i]:
+	var squares := _rank_squares(rank)
+	squares.erase(king_square())
+	var centre := (int(GameConfig.value("match", "board_size")) - 1) / 2.0
+	squares.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return absf(a.x - centre) < absf(b.x - centre) or (absf(a.x - centre) == absf(b.x - centre) and a.x < b.x))
+	return squares
+
+
+func _deploy_rows() -> int:
+	return int(GameConfig.value("match", "deploy_rows"))
+
+
+func _pawn_rank() -> int:
+	return int(GameConfig.value("match", "pawn_rank"))
+
+
+func _piece_rank() -> int:
+	return int(GameConfig.value("match", "piece_rank"))
+
+
+func _square_name(square: Vector2i) -> String:
+	return "%s%d" % [FILES[square.x], square.y + 1]
+
+
+func _artifact_name(artifact_id: String) -> String:
+	return String(GameConfig.data("artifacts")["artifacts"][artifact_id]["name"])
+
+
+## D75: holes for the coming match if either side has Sinkholes, rolled with the run's RNG.
+func _roll_holes() -> Array[Vector2i]:
+	var holes: Array[Vector2i] = []
+	if artifacts.has("holes") or _opponent["artifacts"].has("holes"):
+		holes = ChessMatch.roll_holes(_rng, int(GameConfig.value("match", "board_size")), _deploy_rows())
+	return holes
+
+
+## D78–D82: every guaranteed piece, then weighted draws without replacement until
+## pool_size() pieces, in collection order. A collection smaller than that gives all of it.
+func _draw_pool() -> Array[PieceData]:
+	var picked: Array[PieceData] = []
+	var candidates: Array[PieceData] = []
+	for piece in collection:
+		if piece.type == "king":
+			continue
+		if is_guaranteed(piece):
+			picked.append(piece)
+		elif draw_weight(piece) > 0.0:
+			candidates.append(piece)
+	while picked.size() < pool_size() and not candidates.is_empty():
+		var total := 0.0
+		for piece in candidates:
+			total += draw_weight(piece)
+		var roll := _pool_rng.randf() * total
+		var index := candidates.size() - 1
+		for i in candidates.size():
+			roll -= draw_weight(candidates[i])
+			if roll < 0.0:
+				index = i
+				break
+		picked.append(candidates.pop_at(index))
+	var pool: Array[PieceData] = []
+	pool.assign(collection.filter(func(p: PieceData) -> bool: return picked.has(p)))
+	return pool
+
+
+func _min_pool_pieces() -> int:
+	return int(GameConfig.data("economy")["deploy_pool"]["min_pieces"])
 
 
 func _is_better_pick(a: PieceData, b: PieceData) -> bool:
@@ -496,13 +741,14 @@ func _opponent_setup(opponent_id: String) -> Dictionary:
 	for card_type in cfg["deck"]:
 		opponent_deck.append(CardData.new(card_type))
 	var opponent_artifacts: Array[String] = []
-	opponent_artifacts.assign(_pick_distinct(GameConfig.data("artifacts")["artifacts"].keys(), int(cfg["artifact_count"])))
+	opponent_artifacts.assign(_pick_distinct(GameConfig.data("artifacts")["opponent_pool"], int(cfg["artifact_count"])))
 	return {
 		"id": opponent_id,
 		"name": cfg["name"],
 		"difficulty": cfg["difficulty"],
 		"search_depth": int(cfg["search_depth"]),
 		"random_chance": float(cfg["random_chance"]),
+		"hidden_cards": int(cfg.get("hidden_cards", GameConfig.value("match", "opponent_hidden_cards"))),
 		"roster": roster,
 		"deck": opponent_deck,
 		"artifacts": opponent_artifacts,
@@ -568,8 +814,7 @@ func _end_run(result: String) -> void:
 func _artifact_unlock(artifact_id: String) -> Dictionary:
 	if artifact_id == "":
 		return {"kind": "artifact", "id": "", "is_new": false, "text": "Every artifact is already unlocked."}
-	var artifact_name: String = GameConfig.data("artifacts")["artifacts"][artifact_id]["name"]
-	return {"kind": "artifact", "id": artifact_id, "is_new": true, "text": "New artifact unlocked: %s" % artifact_name}
+	return {"kind": "artifact", "id": artifact_id, "is_new": true, "text": "New artifact unlocked: %s" % _artifact_name(artifact_id)}
 
 
 func _piece_set_unlock(set_id: String, is_new: bool) -> Dictionary:
@@ -588,9 +833,25 @@ func _generate_shop() -> void:
 	var pieces: Array[Dictionary] = []
 	for piece_type in _pick_distinct(shop_cfg["piece_pool"], int(shop_cfg["piece_offers"])):
 		pieces.append({"piece": PieceData.new(piece_type, piece_set), "price": int(shop_cfg["piece_prices"][piece_type]), "sold": false})
+	var artifact_offers: Array[Dictionary] = []
+	for artifact_id: String in shop_cfg["artifact_pool"]:
+		if not artifacts.has(artifact_id):
+			artifact_offers.append({"id": artifact_id, "price": int(shop_cfg["artifact_prices"][artifact_id]), "sold": false})
+	var upgrade_offers: Array[Dictionary] = []
+	var shop_upgrades: Array = shop_cfg["upgrade_pool"]
+	var plain := collection.filter(func(p: PieceData) -> bool:
+		return p.type != "king" and p.upgrade == "" and not _upgrades_for(p, shop_upgrades).is_empty())
+	for piece in _pick_distinct(plain, int(shop_cfg["upgrade_offers"])):
+		var upgrade_ids := _upgrades_for(piece, shop_upgrades)
+		var upgrade_id: String = upgrade_ids[_rng.randi_range(0, upgrade_ids.size() - 1)]
+		var upgrade_cfg: Dictionary = GameConfig.data("upgrades")["piece"][upgrade_id]
+		upgrade_offers.append({"piece": piece, "upgrade": upgrade_id, "upgrade_name": upgrade_cfg["name"],
+			"price": int(upgrade_cfg["price"]), "sold": false})
 	_shop = {
 		"cards": cards,
 		"pieces": pieces,
+		"artifacts": artifact_offers,
+		"upgrades": upgrade_offers,
 		"remove_price": int(shop_cfg["remove_price"]),
 		"removes_left": int(shop_cfg["removes_per_visit"]),
 	}
@@ -615,11 +876,20 @@ func _generate_coaching() -> void:
 		_coaching.append(_coaching_offer("card", card))
 	for piece in _pick_distinct(pieces, int(coaching_cfg["piece_offers"])):
 		_coaching.append(_coaching_offer("piece", piece))
+	_piece_removes_left = int(coaching_cfg["piece_removes_per_visit"])
+
+
+## The ids in `upgrade_ids` the piece may take: its type is not in the upgrade's `not_for`
+## (Called Up skips pawns, D86).
+func _upgrades_for(piece: PieceData, upgrade_ids: Array) -> Array:
+	var upgrades_cfg: Dictionary = GameConfig.data("upgrades")["piece"]
+	return upgrade_ids.filter(func(id: String) -> bool: return not piece.type in upgrades_cfg[id].get("not_for", []))
 
 
 func _coaching_offer(kind: String, item: RefCounted) -> Dictionary:
 	var upgrades_cfg: Dictionary = GameConfig.data("upgrades")[kind]
-	var upgrade_ids: Array = upgrades_cfg.keys()
+	# Shop-only upgrades (the guarantee, D81) are never coached.
+	var upgrade_ids: Array = upgrades_cfg.keys().filter(func(id: String) -> bool: return not upgrades_cfg[id].get("shop_only", false))
 	var upgrade_id: String = upgrade_ids[_rng.randi_range(0, upgrade_ids.size() - 1)]
 	return {
 		"kind": kind,
