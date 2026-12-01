@@ -171,7 +171,7 @@ func test_malformed_entries_are_refused() -> void:
 
 
 func test_build_match_setup_shape() -> void:
-	session.choose_node("L1")
+	session.choose_node("M1")
 	var roster := session.default_roster()
 	var setup := session.build_match_setup(roster)
 	assert_eq(session.phase, RunSession.Phase.MATCH)
@@ -190,7 +190,7 @@ func test_build_match_setup_shape() -> void:
 
 
 func test_build_match_setup_opponent() -> void:
-	session.choose_node("L1")
+	session.choose_node("M1")
 	var opponent: Dictionary = session.build_match_setup(session.default_roster())["opponent"]
 	var cfg: Dictionary = GameConfig.data("opponents")["easy"]
 	assert_eq(opponent["id"], "easy")
@@ -221,7 +221,7 @@ func test_build_match_setup_passes_the_run_artifacts() -> void:
 
 
 func test_invalid_roster_keeps_match_setup_phase() -> void:
-	session.choose_node("L1")
+	session.choose_node("M1")
 	var setup := session.build_match_setup([])
 	assert_false(setup["ok"])
 	assert_eq(session.phase, RunSession.Phase.MATCH_SETUP)
@@ -231,7 +231,7 @@ func test_roster_can_change_between_matches_and_upgrades_stay() -> void:
 	Helper.set_pool_size(100)  # deploys chosen pieces; after_each restores it
 	var knight := _pieces_of("knight")[0]
 	knight.upgrade = "range"
-	session.choose_node("L1")
+	session.choose_node("M1")
 	var first: Array[PieceData] = [_king(), knight]
 	var setup := session.build_match_setup(_roster(first))
 	assert_eq(setup["player"]["roster"][1]["piece"].upgrade, "range")
@@ -248,7 +248,7 @@ func test_used_shield_is_removed_after_the_match() -> void:
 	var bishop := _pieces_of("bishop")[0]
 	rook.upgrade = "shield"
 	bishop.upgrade = "shield"
-	session.choose_node("L1")
+	session.choose_node("M1")
 	session.build_match_setup(session.default_roster())
 	session.finish_match(Helper.result(0, [rook.uid]))
 	assert_eq(rook.upgrade, "", "used shield is gone for good")
@@ -258,7 +258,7 @@ func test_used_shield_is_removed_after_the_match() -> void:
 func test_shield_list_never_removes_other_upgrades() -> void:
 	var knight := _pieces_of("knight")[0]
 	knight.upgrade = "range"
-	session.choose_node("L1")
+	session.choose_node("M1")
 	session.build_match_setup(session.default_roster())
 	session.finish_match(Helper.result(0, [knight.uid, 999999]))
 	assert_eq(knight.upgrade, "range")
@@ -267,7 +267,7 @@ func test_shield_list_never_removes_other_upgrades() -> void:
 func test_shield_removed_on_a_loss_too() -> void:
 	var rook := _pieces_of("rook")[0]
 	rook.upgrade = "shield"
-	session.choose_node("L1")
+	session.choose_node("M1")
 	session.build_match_setup(session.default_roster())
 	session.finish_match(Helper.result(1, [rook.uid]))
 	assert_eq(rook.upgrade, "")
@@ -275,7 +275,7 @@ func test_shield_removed_on_a_loss_too() -> void:
 
 
 func test_medium_opponent_has_no_artifacts() -> void:
-	Helper.win_and_skip(session, "R1")
+	Helper.win_and_skip(session, "M1")
 	Helper.win_and_skip(session, "R2")
 	session.choose_node("R3")
 	session.leave_coaching()
@@ -294,7 +294,7 @@ func test_every_opponent_passes_its_hidden_cards() -> void:
 
 func test_hidden_cards_reach_the_match_and_default_when_missing() -> void:
 	GameConfig.data("opponents")["easy"]["hidden_cards"] = 3
-	session.choose_node("L1")
+	session.choose_node("M1")
 	var setup := session.build_match_setup(session.default_roster())
 	assert_eq(setup["opponent"]["hidden_cards"], 3)
 	assert_eq(ChessMatch.new(setup).hidden_card_count(), 3)
@@ -331,7 +331,7 @@ func test_finish_match_restores_the_collection_except_used_shields() -> void:
 	rook.upgrade = "shield"
 	knight.upgrade = "range"
 	var before := session.collection.map(func(p: PieceData) -> Dictionary: return p.to_dict())
-	session.choose_node("L1")
+	session.choose_node("M1")
 	var setup := session.build_match_setup(session.default_roster())
 	for entry in setup["player"]["roster"]:
 		entry["piece"].upgrade = "deploy"

@@ -2,7 +2,8 @@ class_name DebugMenu
 extends MarginContainer
 ## Developer menu in the top-right corner, toggled with Shift+P (debug builds only,
 ## see main.gd). Not modal: the screen under it keeps working.
-## "Win match" ends the current match as a player win.
+## "Win match" ends the current match as a player win; "Log match events" prints
+## the match events to the console (off by default).
 
 const PANEL_WIDTH := 220.0
 
@@ -24,6 +25,12 @@ func _ready() -> void:
 	win_button = Ui.button("Win match")
 	win_button.pressed.connect(_on_win_pressed)
 	column.add_child(win_button)
+	var log_toggle := CheckButton.new()
+	log_toggle.text = "Log match events"
+	log_toggle.tooltip_text = "Print each match event to the console"
+	log_toggle.button_pressed = MatchView.prints_log
+	log_toggle.toggled.connect(func(is_on: bool) -> void: MatchView.prints_log = is_on)
+	column.add_child(log_toggle)
 	status = Ui.status_label()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.visible = false

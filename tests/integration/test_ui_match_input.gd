@@ -29,11 +29,11 @@ func _start_real_match() -> void:
 	assert_true(await ui.wait_screen("MAP"))
 	assert_eq(Game.run.collection.size(), 16)
 	var map_view: MapView = ui.find_all(ui.screen(), MapView)[0]
-	var at := map_view.node_position("L1")
+	var at := map_view.node_position("M1")
 	ui.click(map_view, at)
 	ui.click(map_view, at)  # double click on the map node: refused, travels once
 	assert_true(await ui.wait_screen("MATCH_SETUP"))
-	assert_eq(Game.run.visited, ["L1"] as Array[String])
+	assert_eq(Game.run.visited, ["M1"] as Array[String])
 	var start := ui.button("Start match")
 	assert_true(ui.press(start))
 	ui.force_press(start)  # double press: build_match_setup refused the second time

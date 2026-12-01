@@ -32,7 +32,7 @@ func test_map_to_match_lists_only_the_pool_and_wins_back_to_the_map() -> void:
 		Game.run.collection.append(PieceData.new("pawn", "standard"))
 	Game.show_phase()
 	assert_true(await ui.wait_screen("MAP"))
-	assert_true(ui.click_map_node("L1"))
+	assert_true(ui.click_map_node("M1"))
 	assert_true(await ui.wait_screen("MATCH_SETUP"))
 
 	# The list is the pool: every row's piece is in it, every pool piece has a row
@@ -185,7 +185,7 @@ func _assert_fits(buttons: Array, where: String, is_large: bool) -> void:
 func _win_l1() -> void:
 	Game.new_run(11)
 	Game.run.choose_piece_set("standard")
-	Game.run.choose_node("L1")
+	Game.run.choose_node("M1")
 	Game.run.build_match_setup(Game.run.default_roster())
 	Game.run.finish_match({"winner": 0, "reason": "score", "scores": [10, 4]})
 	Game.run.skip_reward()

@@ -265,7 +265,7 @@ func default_roster() -> Array[Dictionary]:
 		if not pawn_squares.is_empty() and piece.deploy_cost() <= budget:
 			roster.append({"piece": piece, "square": pawn_squares.pop_front()})
 			budget -= piece.deploy_cost()
-	# Extra pawns are left out: the pawn quota alone decides the pawn wall (D50).
+	# Extra pawns are left out: the pawn quota alone decides the pawn wall (D74).
 	var piece_squares := _auto_squares(_piece_rank())
 	var others := pool.filter(func(p: PieceData) -> bool: return p.type != "king" and p.type != "pawn")
 	others.sort_custom(_is_better_pick)

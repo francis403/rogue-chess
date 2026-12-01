@@ -1,10 +1,8 @@
 {
   "floors": 7,
-  "start_nodes": ["L1", "M1", "R1"],
+  "start_nodes": ["M1"],
   "nodes": {
-	"L1": { "floor": 1, "lane": 0, "type": "match", "opponent": "easy", "next": ["L2", "M2"] },
 	"M1": { "floor": 1, "lane": 1, "type": "match", "opponent": "easy", "next": ["L2", "M2", "R2"] },
-	"R1": { "floor": 1, "lane": 2, "type": "match", "opponent": "easy", "next": ["M2", "R2"] },
 
 	"L2": { "floor": 2, "lane": 0, "type": "shop", "next": ["L3"] },
 	"M2": { "floor": 2, "lane": 1, "type": "match", "opponent": "easy", "next": ["M3", "R3"] },

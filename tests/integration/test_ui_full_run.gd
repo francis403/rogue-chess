@@ -16,7 +16,7 @@ const REAL_META_PATH := "user://meta.json"
 ## order) or config tuning changes, so later seeds are fallbacks. Seed 8 (first
 ## until iteration 2) now loses the boss; 5 wins it.
 const RUN_SEEDS := [5, 8, 1, 7, 2, 3]
-const ROUTE := ["L1", "L2", "L3", "L4", "L5", "L6", "BOSS"]
+const ROUTE := ["M1", "L2", "L3", "L4", "L5", "L6", "BOSS"]
 
 var ui: UiDriver
 var _saved_pool_size: int

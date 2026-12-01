@@ -9,7 +9,7 @@ var session: RunSession
 func before_each() -> void:
 	dir = Helper.temp_dir("shop")
 	session = Helper.started_session(dir)
-	Helper.win_and_skip(session, "L1")
+	Helper.win_and_skip(session, "M1")
 	session.choose_node("L2")
 
 
@@ -70,7 +70,7 @@ func test_fire_run_buys_fire_pieces() -> void:
 	meta.unlock_piece_set("fire")
 	var fire := RunSession.new(8, meta, RunLogger.new(dir + "logs/"))
 	fire.choose_piece_set("fire")
-	Helper.win_and_skip(fire, "L1")
+	Helper.win_and_skip(fire, "M1")
 	fire.choose_node("L2")
 	for offer in fire.shop_offers()["pieces"]:
 		assert_eq(offer["piece"].piece_set, "fire")
@@ -160,7 +160,7 @@ func test_scout_is_sold_in_the_shop_only() -> void:
 	var scout_offer := {}
 	for seed_value in range(1, 30):
 		var shop_session := Helper.started_session(dir, seed_value)
-		Helper.win_and_skip(shop_session, "L1")
+		Helper.win_and_skip(shop_session, "M1")
 		shop_session.choose_node("L2")
 		for offer: Dictionary in shop_session.shop_offers()["cards"]:
 			if offer["card"].type == "scout":
@@ -208,7 +208,7 @@ func test_buy_travel_throne_once_per_run() -> void:
 func test_owned_artifact_is_not_offered_at_the_next_shop() -> void:
 	var owned_run := Helper.started_session(dir, 2)
 	owned_run.artifacts.append("free_king")
-	Helper.win_and_skip(owned_run, "L1")
+	Helper.win_and_skip(owned_run, "M1")
 	owned_run.choose_node("L2")
 	var ids: Array = owned_run.shop_offers()["artifacts"].map(func(o: Dictionary) -> String: return o["id"])
 	assert_eq(ids, ["deep_bench"], "only the artifact not owned yet")

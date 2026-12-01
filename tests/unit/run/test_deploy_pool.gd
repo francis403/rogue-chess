@@ -40,7 +40,7 @@ func _pool_indices(run: RunSession) -> Array[int]:
 	return indices
 
 
-## A started session whose collection gets `extra` more pawns, then enters L1.
+## A started session whose collection gets `extra` more pawns, then enters M1.
 func _big_deck_session(seed_value: int, extra: int = 20) -> RunSession:
 	var run := Helper.started_session(dir, seed_value)
 	for _i in extra:
@@ -63,7 +63,7 @@ func test_pool_size_comes_from_the_config() -> void:
 
 func test_match_setup_draws_n_distinct_collection_pieces_plus_the_king() -> void:
 	var run := _big_deck_session(3)
-	run.choose_node("L1")
+	run.choose_node("M1")
 	var pool := run.deploy_pool()
 	assert_eq(pool[0].type, "king", "the king always plays")
 	var drawn := _drawn(run)
@@ -79,8 +79,8 @@ func test_match_setup_draws_n_distinct_collection_pieces_plus_the_king() -> void
 func test_the_same_seed_gives_the_same_pool() -> void:
 	var first := _big_deck_session(42)
 	var second := _big_deck_session(42)
-	first.choose_node("L1")
-	second.choose_node("L1")
+	first.choose_node("M1")
+	second.choose_node("M1")
 	assert_eq(_pool_indices(first), _pool_indices(second))
 
 
@@ -88,7 +88,7 @@ func test_different_seeds_give_different_pools() -> void:
 	var pools := {}
 	for seed_value in range(1, 9):
 		var run := _big_deck_session(seed_value)
-		run.choose_node("L1")
+		run.choose_node("M1")
 		pools[str(_pool_indices(run))] = true
 	assert_gt(pools.size(), 1, "the pool is random")
 
@@ -96,8 +96,8 @@ func test_different_seeds_give_different_pools() -> void:
 func test_the_pool_does_not_change_the_runs_other_rolls() -> void:
 	var with_pool := Helper.started_session(dir, 7)
 	var big := _big_deck_session(7)
-	with_pool.choose_node("L1")
-	big.choose_node("L1")
+	with_pool.choose_node("M1")
+	big.choose_node("M1")
 	assert_eq(with_pool.match_holes(), big.match_holes())
 	assert_eq(with_pool.build_match_setup(with_pool.default_roster())["seed"], big.build_match_setup(big.default_roster())["seed"],
 		"a different pool draw leaves the run RNG alone (D80)")
@@ -105,7 +105,7 @@ func test_the_pool_does_not_change_the_runs_other_rolls() -> void:
 
 func test_a_collection_smaller_than_n_gives_the_whole_collection() -> void:
 	_trim_collection_to(session, 5)
-	session.choose_node("L1")
+	session.choose_node("M1")
 	assert_eq(session.deploy_pool(), session.collection, "every piece, in collection order")
 	assert_lt(_drawn().size(), session.pool_size())
 	assert_true(session.validate_roster(session.default_roster())["ok"])
@@ -113,13 +113,13 @@ func test_a_collection_smaller_than_n_gives_the_whole_collection() -> void:
 
 func test_a_collection_of_exactly_n_gives_all_of_it() -> void:
 	_trim_collection_to(session, session.pool_size())
-	session.choose_node("L1")
+	session.choose_node("M1")
 	assert_eq(session.deploy_pool(), session.collection)
 
 
 func test_only_pool_pieces_can_be_deployed() -> void:
 	var run := _big_deck_session(5)
-	run.choose_node("L1")
+	run.choose_node("M1")
 	var outside: PieceData = null
 	for piece in run.collection:
 		if not run.deploy_pool().has(piece):
@@ -140,7 +140,7 @@ func test_auto_roster_uses_only_the_pool_and_keeps_deploy_costs() -> void:
 	for seed_value in range(1, 6):
 		var run := _big_deck_session(seed_value, 10)
 		run.collection.append(PieceData.new("queen"))
-		run.choose_node("L1")
+		run.choose_node("M1")
 		var roster := run.default_roster()
 		var check := run.validate_roster(roster)
 		assert_true(check["ok"], check["error"])
@@ -162,7 +162,7 @@ func test_a_pool_may_lack_a_piece_type() -> void:
 		run.collection.append(PieceData.new("bishop"))
 		for _i in 30:
 			run.collection.append(PieceData.new("pawn"))
-		run.choose_node("L1")
+		run.choose_node("M1")
 		if not run.deploy_pool().any(func(p: PieceData) -> bool: return p.type == "bishop"):
 			lacked += 1
 			var check := run.validate_roster(run.default_roster())
@@ -176,7 +176,7 @@ func test_outside_match_setup_the_whole_collection_counts() -> void:
 
 func test_shop_purchases_show_up_in_later_pools() -> void:
 	_trim_collection_to(session, 4)
-	Helper.win_and_skip(session, "L1")
+	Helper.win_and_skip(session, "M1")
 	session.points = 20
 	session.choose_node("L2")
 	assert_true(session.buy_piece(0)["ok"])
@@ -187,7 +187,7 @@ func test_shop_purchases_show_up_in_later_pools() -> void:
 
 
 func test_shop_offers_the_guarantee_upgrade_on_a_collection_piece() -> void:
-	Helper.win_and_skip(session, "L1")
+	Helper.win_and_skip(session, "M1")
 	session.choose_node("L2")
 	var offers: Array = session.shop_offers()["upgrades"]
 	assert_eq(offers.size(), int(GameConfig.data("economy")["shop"]["upgrade_offers"]))
@@ -204,7 +204,7 @@ func test_shop_offers_the_guarantee_upgrade_on_a_collection_piece() -> void:
 func test_buying_the_guarantee_keeps_the_piece_in_every_later_pool() -> void:
 	for _i in 30:
 		session.collection.append(PieceData.new("pawn"))
-	Helper.win_and_skip(session, "L1")
+	Helper.win_and_skip(session, "M1")
 	session.points = 10
 	session.choose_node("L2")
 	var piece: PieceData = session.shop_offers()["upgrades"][0]["piece"]
@@ -227,7 +227,7 @@ func test_guaranteed_pieces_are_in_the_pool_for_every_seed() -> void:
 		var run := _big_deck_session(seed_value, 30)
 		var knight := Helper.find_piece(run, "knight")
 		knight.upgrade = "guaranteed"
-		run.choose_node("L1")
+		run.choose_node("M1")
 		assert_true(run.deploy_pool().has(knight), "seed %d" % seed_value)
 		assert_eq(_drawn(run).size(), run.pool_size(), "the guarantee takes one of the N places")
 
@@ -235,7 +235,7 @@ func test_guaranteed_pieces_are_in_the_pool_for_every_seed() -> void:
 func test_more_guaranteed_pieces_than_n_are_all_in_the_pool() -> void:
 	for _i in 20:
 		session.collection.append(PieceData.new("pawn", "standard", "guaranteed"))
-	session.choose_node("L1")
+	session.choose_node("M1")
 	var guaranteed := session.collection.filter(func(p: PieceData) -> bool: return p.upgrade == "guaranteed")
 	for piece in guaranteed:
 		assert_true(session.deploy_pool().has(piece))
@@ -246,7 +246,7 @@ func test_shop_never_offers_the_guarantee_on_a_pawn() -> void:
 	var offered_types := {}
 	for seed_value in range(1, 31):
 		var run := _big_deck_session(seed_value)
-		Helper.win_and_skip(run, "L1")
+		Helper.win_and_skip(run, "M1")
 		run.choose_node("L2")
 		var offers: Array = run.shop_offers()["upgrades"]
 		assert_eq(offers.size(), 1, "seed %d: a non-pawn is always available" % seed_value)
@@ -258,7 +258,7 @@ func test_shop_never_offers_the_guarantee_on_a_pawn() -> void:
 
 func test_a_deck_of_only_pawns_gets_no_guarantee_offer() -> void:
 	session.collection = session.collection.filter(func(p: PieceData) -> bool: return p.type in ["king", "pawn"])
-	Helper.win_and_skip(session, "L1")
+	Helper.win_and_skip(session, "M1")
 	session.choose_node("L2")
 	assert_eq(session.shop_offers()["upgrades"], [])
 
@@ -267,12 +267,12 @@ func test_deep_bench_adds_three_pieces_to_every_pool() -> void:
 	var base := session.pool_size()
 	session.artifacts.append("deep_bench")
 	assert_eq(session.pool_size(), base + 3)
-	session.choose_node("L1")
+	session.choose_node("M1")
 	assert_eq(_drawn().size(), base + 3, "11 pieces + the king")
 
 
 func test_deep_bench_is_sold_in_the_shop() -> void:
-	Helper.win_and_skip(session, "L1")
+	Helper.win_and_skip(session, "M1")
 	session.choose_node("L2")
 	var offers: Array = session.shop_offers()["artifacts"]
 	var index := offers.find_custom(func(o: Dictionary) -> bool: return o["id"] == "deep_bench")
@@ -290,7 +290,7 @@ func test_deep_bench_is_sold_in_the_shop() -> void:
 
 func test_buy_upgrade_refusals() -> void:
 	assert_false(session.buy_upgrade(0)["ok"], "not in a shop")
-	Helper.win_and_skip(session, "L1")
+	Helper.win_and_skip(session, "M1")
 	session.choose_node("L2")
 	session.points = 0
 	assert_string_contains(session.buy_upgrade(0)["error"], "Not enough points")
@@ -303,7 +303,7 @@ func test_buy_upgrade_refusals() -> void:
 func test_coaching_never_offers_the_shop_only_guarantee() -> void:
 	for seed_value in range(1, 11):
 		var run := Helper.started_session(dir, seed_value)
-		Helper.win_and_skip(run, "R1")
+		Helper.win_and_skip(run, "M1")
 		Helper.win_and_skip(run, "R2")
 		run.choose_node("R3")
 		for offer in run.coaching_offers():
@@ -311,7 +311,7 @@ func test_coaching_never_offers_the_shop_only_guarantee() -> void:
 
 
 func _enter_coaching() -> void:
-	Helper.win_and_skip(session, "R1")
+	Helper.win_and_skip(session, "M1")
 	Helper.win_and_skip(session, "R2")
 	session.choose_node("R3")
 
@@ -402,7 +402,7 @@ func test_heavy_weights_are_drawn_first_and_zero_weights_never() -> void:
 	for seed_value in range(1, 11):
 		var run := _big_deck_session(seed_value, 30)
 		run.artifacts.append("extra_energy")
-		run.choose_node("L1")
+		run.choose_node("M1")
 		var pool := run.deploy_pool()
 		for knight in run.collection.filter(func(p: PieceData) -> bool: return p.type == "knight"):
 			assert_true(pool.has(knight), "seed %d: a heavy weight makes the knights near-certain" % seed_value)

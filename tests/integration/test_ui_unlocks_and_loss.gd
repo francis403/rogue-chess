@@ -83,7 +83,7 @@ func test_losing_by_skipping_every_turn_ends_the_run_with_an_artifact_unlock() -
 	assert_true(await ui.wait_screen("SET_SELECT"))
 	ui.click(ui.select_tiles()[0])
 	assert_true(await ui.wait_screen("MAP"))
-	assert_true(ui.click_map_node("L1"))
+	assert_true(ui.click_map_node("M1"))
 	assert_true(await ui.wait_screen("MATCH_SETUP"))
 	assert_true(ui.press(ui.button("Start match")))
 	assert_true(await ui.wait_screen("MATCH"))

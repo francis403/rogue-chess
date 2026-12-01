@@ -108,7 +108,7 @@ func _show(player_deck: Array, hidden_cards: int, player_pieces: Array = PLAYER_
 
 
 func test_default_match_shows_all_but_one_card() -> void:
-	ui.travel(["L1"])
+	ui.travel(["M1"])
 	assert_true(await ui.wait_screen("MATCH_SETUP"))
 	assert_true(ui.press(ui.button("Start match")))
 	assert_true(await ui.wait_screen("MATCH"))
@@ -155,10 +155,6 @@ func test_a_scout_from_the_hand_flips_two_backs() -> void:
 	for uid: int in faces_before:
 		assert_true(_face_uids().has(uid), "the cards already shown stay shown")
 	_assert_row_matches_engine("after a Scout")
-	assert_true(_log_text().contains("You scouted 2 cards"), "the log says what the Scout did")
-	var revealed: Array = _row().faces().filter(func(face: CardView) -> bool: return not faces_before.has(face.card.uid))
-	assert_true(_log_text().contains("Revealed: " + " · ".join(revealed.map(func(face: CardView) -> String: return face.card.display_name()))),
-		"the log names the revealed cards (no mouse needed)")
 	for face: CardView in _row().faces():
 		assert_eq(face.flip, 1.0, "every face has finished turning over")
 		assert_eq(face.modulate.a, 1.0)
@@ -180,6 +176,7 @@ func test_a_scout_never_reveals_more_than_is_hidden_and_is_refused_after() -> vo
 	assert_eq(ui.hand_uids(), hand_before, "the Scout stays in hand")
 	assert_eq(game.energy(ChessMatch.PLAYER), 2, "no energy spent")
 	assert_eq(ui.screen()._view.hint.text, "No hidden cards to reveal")
+	assert_true(ui.screen()._view.hint_box.visible, "the refusal is explained")
 	assert_false(ui.hand_views()[ui.hand_index("scout")].is_playable, "it looks unplayable")
 
 
@@ -227,11 +224,6 @@ func test_the_opponent_turn_ends_with_a_new_hand_under_the_same_rule() -> void:
 	assert_eq(game.hidden_card_count(), mini(2, game.hand(O).size()), "the reveal is gone: the rule applies again")
 	_assert_row_matches_engine("the opponent's new hand")
 	_assert_fits("the opponent's new hand")
-
-
-func _log_text() -> String:
-	var lines: Array = ui.screen()._view.log_lines.get_children().map(func(line: Label) -> String: return line.text)
-	return "\n".join(lines)
 
 
 func test_the_opponent_playing_a_hidden_card_removes_one_back_only() -> void:
@@ -319,13 +311,12 @@ func test_the_left_column_fits_720p_with_large_text_and_five_cards() -> void:
 		assert_gte(rect.position.y, bottom - 0.5, "%s doesn't overlap the panel above" % child.name)
 		assert_gte(rect.size.y, child.get_combined_minimum_size().y - 0.5, "%s isn't squeezed (clipped)" % child.name)
 		bottom = rect.end.y
-	assert_lte(bottom, window.end.y + 0.5, "the legend ends inside the window")
+	assert_lte(bottom, window.end.y + 0.5, "the column ends inside the window")
 	var names := _row().names_line
 	assert_lte(names.get_global_rect().end.y, panel.get_global_rect().end.y, "the card names sit inside the panel")
-	assert_gte((column.get_child(1) as Control).size.y, 100.0, "the log keeps room for a few lines")
 
 
-func test_shown_card_names_are_in_text_and_the_log_reads_in_turn_order() -> void:
+func test_shown_card_names_are_in_text() -> void:
 	await _show(["pawn", "move", "move", "move", "move"], 2)
 	var game := ui.game()
 	var expected := " · ".join(game.visible_opponent_hand().map(func(card: CardData) -> String: return card.display_name()))
@@ -333,14 +324,6 @@ func test_shown_card_names_are_in_text_and_the_log_reads_in_turn_order() -> void
 	assert_true(ui.press(ui.button("End turn", ui.screen())))
 	assert_true(await ui.wait_player_turn())
 	assert_eq(_names_text(), " · ".join(game.visible_opponent_hand().map(func(card: CardData) -> String: return card.display_name())))
-	var lines := _log_text().split("\n")
-	var header := lines.find("— Round 2 · Your turn —")
-	assert_gt(header, 0, "the new round is logged")
-	assert_eq(lines[header - 1], "Rookie Rex drew 5 cards", "the opponent's draw closes its own turn")
-	var opening := Array(lines.slice(header + 1, header + 4))
-	assert_true(opening.has("You drew 5 cards"), "the player's draw opens the new turn: %s" % [opening])
-	assert_false(opening.has("Rookie Rex drew 5 cards"), "not the opponent's")
-	assert_eq(lines.slice(0, 3), ["Rookie Rex drew 5 cards", "— Round 1 · Your turn —", "You drew 5 cards"] as PackedStringArray, "match start")
 
 
 func test_a_swept_row_is_dealt_again_even_with_the_same_cards() -> void:
@@ -374,13 +357,11 @@ func test_the_scout_reveal_text_waits_for_the_flips() -> void:
 	assert_true(await ui.until(func() -> bool: return _row().faces().size() == faces_before + 2), "the row turned the backs")
 	assert_eq(_row().caption.text, caption_before, "the caption still counts the backs while they turn")
 	assert_eq(_names_text(), names_before, "the names line doesn't name them yet")
-	assert_false(_log_text().contains("Revealed:"), "nor does the log")
 	assert_eq(_row().get_theme_constant("separation"), separation, "the row's spacing holds")
 	assert_eq(_row().get_children().map(func(card: Control) -> float: return card.position.x), xs, "no card moves")
 	assert_true(await ui.wait_match_idle())
 	assert_eq(_row().caption.text, "all shown", "the caption tells the result once the cards have turned")
 	assert_eq(_names_text(), " · ".join(ui.game().visible_opponent_hand().map(func(card: CardData) -> String: return card.display_name())))
-	assert_true(_log_text().contains("Revealed:"))
 
 
 func test_the_names_line_never_ends_a_line_on_a_separator() -> void:
@@ -406,7 +387,7 @@ func test_the_names_line_never_ends_a_line_on_a_separator() -> void:
 
 func test_deep_vision_point_is_attributed_when_it_scores() -> void:
 	# The player holds Deep Vision; the opponent's rook takes a pawn: +1 for the
-	# pawn and +1 Deep Vision, named in the floats, the log and by the chip.
+	# pawn and +1 Deep Vision, named in the floats and by the chip.
 	Game.match_setup = {
 		"seed": 5,
 		"holes": [] as Array[Vector2i],
@@ -433,6 +414,5 @@ func test_deep_vision_point_is_attributed_when_it_scores() -> void:
 		await ui.frames(1)
 	assert_eq(ui.game().score(O), 2, "the pawn's point and Deep Vision's")
 	assert_true(floats.has("+1") and floats.has("+1 Deep Vision"), "two floats: %s" % [floats.keys()])
-	assert_true(_log_text().contains("Pawn captured on d4 (+2, incl. +1 Deep Vision)"), _log_text())
 	assert_true(chip_lit, "the Deep Vision chip glows")
 

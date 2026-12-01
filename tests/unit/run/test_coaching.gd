@@ -9,7 +9,7 @@ var session: RunSession
 func before_each() -> void:
 	dir = Helper.temp_dir("coaching")
 	session = Helper.started_session(dir)
-	Helper.win_and_skip(session, "R1")
+	Helper.win_and_skip(session, "M1")
 	Helper.win_and_skip(session, "R2")
 
 
@@ -136,7 +136,7 @@ func test_every_upgrade_type_shows_up_with_its_price() -> void:
 	var seen := {}
 	for seed_value in 40:
 		var other := Helper.started_session(dir, seed_value)
-		Helper.win_and_skip(other, "R1")
+		Helper.win_and_skip(other, "M1")
 		Helper.win_and_skip(other, "R2")
 		other.choose_node("R3")
 		for offer in other.coaching_offers():
