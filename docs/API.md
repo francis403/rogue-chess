@@ -120,8 +120,8 @@ Every event has `"type"`; most have `"side"` (the side it concerns). `uid` is th
 
 - A Fire piece whose attack is blocked by a Shield did not move, so it does **not** ignite.
 - Fire's +2 applies only to the piece the Fire piece captures directly, not to pieces caught in its explosion.
-- Burn-out is not a capture attempt: it ignores Shields and does not trigger Powder Keg. It does get the opponent's Trophy Case +1 (D27).
-- Trophy Case +1 also applies to 0-value pieces (king, Fire pawn).
+- Burn-out is not a capture attempt: it ignores Shields and does not trigger Powder Keg. It does get the Trophy Case +1 from either side's Trophy Case (D27).
+- Trophy Case: +1 per capture for each Trophy Case held by the capturer or the victim's owner (so +2 when both have it). Also applies to 0-value pieces (king, Fire pawn).
 - Promoted pawns keep their piece set (a Fire pawn becomes a Fire queen worth 7) and their burn timer.
 - Turn limit and round counting follow the side that moves first.
 - Check escape: a square holding a shielded enemy piece is never an escape square (the shield would block the capture and the king would not move). Safe = no enemy piece could capture the king there with raw movement on the board after the move (Powder Keg blasts are not considered). Checks are evaluated after every card play, so after a decline any further play by the checking side offers a new escape while the king stays attacked (D60).

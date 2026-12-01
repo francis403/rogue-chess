@@ -478,6 +478,7 @@ func _capture_loss(captured: MatchPiece, points: int) -> float:
 	return loss if captured.side == side else -loss
 
 
+## D27: the capturer's Trophy Case and the victim owner's Trophy Case each add their amount.
 func _trophy_bonus(game: ChessMatch, credited: int) -> int:
 	if not game.artifacts(credited).has("capture_bonus"):
 		return 0
