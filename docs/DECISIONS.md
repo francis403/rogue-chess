@@ -1,0 +1,125 @@
+# Decisions
+
+Choices made where [SPEC.md](SPEC.md) is silent or vague. Numbers live in `config/`.
+Code cites these by number, so numbers are never reused. Removed decisions stay, marked **Removed**.
+
+## Board
+- D1. Squares are `Vector2i(x, y)`: x = file 0–5, y = rank 0–5. Player owns ranks 0–1 (pawns move +y), opponent ranks 4–5.
+- D2. The player moves first (`match.json: player_moves_first`).
+- D3. Opponent rosters and squares are fixed in `opponents.json`.
+
+## Turns, cards, energy
+- D4. A turn: refill energy, draw to hand size, play any number of cards (one card = one move), end the turn.
+- D5. End of turn discards every card without Hold. Hold cards count toward the hand size.
+- D6. Empty draw pile → shuffle the discard in. Both empty → stop drawing.
+- D7. A card is playable if affordable and it has a legal move.
+- D8. Redraw (`redraw_cost`) only when nothing is playable: discards the whole hand (Hold too), draws 5. Repeatable.
+- D9. Skip turn ends the turn. The AI never skips with a playable card; it redraws only if it can still afford its cheapest card afterwards.
+- D10. Each match starts with a fresh shuffled copy of the deck. The opening hand takes Book cards first.
+- D11. Cost −1 can't go below 0.
+- D12. Promoted pawns are queens for the rest of the match only.
+
+## Winning a match
+- D13. After a move: resolve capture (+ explosion), score, then check king captured, then target score. Both kings die → the mover loses. Both reach target → the mover wins.
+- D14. A side with no legal piece move at its turn start loses (cards ignored).
+- D15. After `max_rounds` rounds the higher score wins; a tie goes to the opponent.
+
+## Movement
+- D16. Standard moves; pawns step 1, capture diagonally, promote to queen. No castling, en passant or checkmate (see D56).
+- D17. Range +1: king up to 2 in a line; pawn up to 2 forward; knight also leaps (±3,±1)/(±1,±3). No effect on rook, bishop, queen.
+- D18. Holes block landing and sliding; knights jump over them.
+
+## Upgrades
+- D19. Upgrades stay on the card/piece for the run.
+- D20. Shield: the attack fails, the attacker stays, the card is spent, the shield is gone for the run (slot freed). Explosions eat shields too.
+- D21. Coaching offers only unupgraded items, upgrade picked at random, up to 3 offers.
+
+## Piece sets
+- D22. The chosen set applies to the whole collection, shop pieces included. Opponents use Standard.
+- D23. Fire: the king is not Fire (`king_is_fire`). Fire pawns are worth 0.
+- D24. Fire burn: a Fire piece ignites on its first move with `burn_turns`, loses 1 at the end of each of its owner's turns, and at 0 is removed and scored for the opponent. No reset.
+- D25. Fire's +2 applies to any capture by a Fire piece.
+
+## Artifacts
+- D26. Artifacts and pools in `artifacts.json`. Pick up to `max_starting_artifacts` unlocked ones at run start.
+- D27. Trophy Case: +1 to the owner for every capture credited to them.
+- D28. Sinkholes: 2–4 holes on empty squares of ranks 2–3 (rolled at setup, D75).
+- D29. Powder Keg: when the owner captures, the 8 surrounding squares explode (both sides, not the attacker), no chains. Each victim scores for its owner's opponent.
+- D30. The boss gets `artifact_count` = 3 distinct artifacts from `opponent_pool` (D69). Easy and Medium get none.
+
+## Economy and run
+- D31. Start with 0 points. Win = +2. Reward: pick 1 of 3 card types, or skip for +1.
+- D32. Rook and Queen cards are rare (3 in the shop), others normal (2).
+- D33. Shop per visit: 3 cards, 2 pieces, 1 card removal, each bought once. Deck never below `min_deck_size`.
+- D34. Buying a piece adds no card.
+- D35. Map: 7 floors, 3 lanes, in `map.json`. Every path has 4 matches, 1 shop, 1 coaching and the boss (unit-tested). Floors 1–2 Easy, 3–6 Medium.
+- D36. **Removed** (pawns on either back rank): replaced by D71–D72.
+- D37. Losing unlocks one random locked artifact. Beating the boss unlocks Fire. Both end on the summary screen.
+- D38. Unlocks persist in `user://meta.json`. Mid-run state is not saved.
+- D39. Run logs: `user://logs/run_<timestamp>_<seed>.json` plus `stats.json` (wins per piece set and deck).
+- D40. Piece-set step always shown (Fire locked until unlocked). Artifact step skipped when nothing is unlocked.
+
+## AI
+- D41. The AI picks one card play at a time, searching `search_depth` plies against any legal reply (it can't see the player's hand). `random_chance` plays a random move. Weights in `ai.json`.
+- D42. The same AI plays the player side in the sim bot.
+
+## Implementation details
+- D43. A Fire piece blocked by a Shield didn't move, so it doesn't ignite.
+- D44. Fire's +2 applies only to the direct capture, not explosion victims.
+- D45. A burn-out ignores Shields and Powder Keg but counts for Trophy Case.
+- D46. Trophy Case also counts 0-value captures.
+- D47. A promoted pawn keeps its set and burn timer.
+- D48. Match results list deployed (`player_pieces_used`) and moved (`player_pieces_moved`) pieces.
+- D49. Used shields are removed after the match, won or lost.
+- D50. **Removed** (old default roster): replaced by D74.
+- D51. Shop and reward offers in one visit are distinct types. Shop pieces use the run's set.
+- D52. Coaching may offer the king any upgrade.
+- D53. The shop can't remove the last Move card.
+- D54. Invalid squares passed straight to ChessMatch assert; RunSession validates first.
+- D55. AI king safety: the evaluation penalises pieces (king most) capturable within 2 moves, plus king exposure; at depth 2 a card in hand that takes the king or reaches the target counts as a win.
+
+## Check escape
+- D56. Check: after a card play, if a piece of the mover could capture the enemy king, it is in check. A shielded king can still be in check.
+- D57. Escape: the checked king may move once, out of turn, no card, to a square not attacked by the enemy (capturing is allowed). It resolves like any move. Then the checking side continues.
+- D58. The escape is optional.
+- D59. Cost: `check_escape_cost` = 1 energy off the escaping side's next turn, only while that budget covers it.
+- D60. Each check in a turn offers its own escape.
+- D61. A square with a shielded enemy is never an escape square.
+- D62. "Safe" = no enemy can capture the king there after the move. Explosions are ignored.
+
+## Opponent card visibility
+Spec: [specs/opponent-card-visibility.md](specs/opponent-card-visibility.md).
+- D63. The opponent draws at match start and at the end of its own turn, so its next hand exists during the player's turn.
+- D64. On each new opponent hand the last N cards are hidden, N = clamp(`hidden_cards` − foresight `amount`, 0, hand size). Marks don't move when cards are played. The UI reads only `visible_opponent_hand()` / `hidden_card_count()`.
+- D65. `opponent_hidden_cards` = 1 is the default; per-opponent `hidden_cards` overrides it (negative → 0).
+- D66. Scout (cost 1, `reveal` 2): reveals the next hidden cards; refused when nothing is hidden. Not a move: never in `legal_plays`, doesn't block redraw, never played by the AI or opponent.
+- D67. Reveals last for the current opponent hand only.
+- D68. Deep Vision (`foresight`): +1 visible card per opponent hand; every player piece credited to the opponent gives it +`penalty` (0-value pieces too).
+- D69. Deep Vision is in `unlock_pool`, not `opponent_pool`.
+- D70. Scout is shop-only.
+
+## Match setup
+Spec: [specs/match-setup-rules.md](specs/match-setup-rules.md).
+- D71. Player pawns start only on rank `pawn_rank` = 1, other pieces only on `piece_rank` = 0. Opponents mirror this (config test only).
+- D72. The king starts fixed on `king_square` = (2, 0).
+- D73. Travel Throne (`free_king`): shop artifact, price 3, offered until owned; the king may start on any free square of ranks 0–1.
+- D74. Default roster ("Auto"): king on `king_square`, up to `default_roster.pawns` pawns on rank 1 centre-out (upgraded first), then the most valuable non-pawns on rank 0.
+- D75. Entering match setup fixes the opponent's setup and rolls holes (D28) with the run RNG; the match uses exactly those. ChessMatch rolls its own only if a setup has no `"holes"`.
+- D76. Unupgraded pawns show as one "Pawns ×N" row; upgraded pawns keep their own rows.
+- D77. Placement errors state the rule using board rank numbers (1–6), from `RunSession.deploy_square_error()`.
+
+## Random piece pool
+Spec: [specs/random-piece-pool.md](specs/random-piece-pool.md).
+- D78. Entering a match node draws a pool from the `collection`; only pool pieces (plus the king) can be deployed. Outside MATCH_SETUP the pool is the whole collection.
+- D79. N = `deploy_pool.size` = 8 non-king pieces (+ D87), at least 1. A deck of N or fewer gives all of it.
+- D80. Pools use their own RNG seeded from the run seed.
+- D81. Called Up (`guaranteed`, shop-only, price 3): its piece is always in the pool, even past N. Uses the upgrade slot; never offered by coaching.
+- D82. `RunSession.draw_weight(piece)`: 1.0 × the upgrade's and artifacts' weights; ≤ 0 never drawn.
+- D83. Coaching can remove 1 piece per visit for 1 point: never the king, never below `min_pieces` non-king pieces.
+- D84. The starting deck is unchanged `starting_collection`.
+- D85. Pool draws are not logged.
+- D86. Called Up is never offered on pawns (`not_for` in `upgrades.json`).
+- D87. Deep Bench (`deep_bench`): shop-only artifact, price 4, `pool_bonus` +3 to N.
+
+## Map
+- D88. One start node: the centre node `M1`, which leads to all three floor-2 nodes.
