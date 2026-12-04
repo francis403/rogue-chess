@@ -26,6 +26,9 @@ func test_missing_file_gives_defaults() -> void:
 	assert_eq(meta.unlocked_piece_sets, ["standard"] as Array[String])
 	assert_eq(meta.unlocked_artifacts, [] as Array[String])
 	assert_false(meta.is_piece_set_unlocked("fire"))
+	assert_eq(meta.unlocked_piece_pool_options, ["default"] as Array[String])
+	assert_true(meta.is_piece_pool_option_unlocked("default"))
+	assert_false(meta.is_piece_pool_option_unlocked("pawn_horde"))
 
 
 func test_corrupt_file_gives_defaults() -> void:
@@ -55,6 +58,30 @@ func test_unlock_piece_set_persists_and_reports_new() -> void:
 	var reloaded := MetaStore.new(path)
 	assert_true(reloaded.is_piece_set_unlocked("fire"))
 	assert_true(reloaded.is_piece_set_unlocked("standard"))
+
+
+func test_unlock_piece_pool_option_persists_and_reports_new() -> void:
+	var meta := MetaStore.new(path)
+	assert_true(meta.unlock_piece_pool_option("pawn_horde"))
+	assert_false(meta.unlock_piece_pool_option("pawn_horde"), "second unlock is not new")
+	assert_false(meta.unlock_piece_pool_option("default"), "already unlocked")
+	assert_false(meta.unlock_piece_pool_option("communist"), "placeholders are not piece pool options")
+	var reloaded := MetaStore.new(path)
+	assert_true(reloaded.is_piece_pool_option_unlocked("pawn_horde"))
+	assert_true(reloaded.is_piece_pool_option_unlocked("default"))
+	assert_true(Helper.read_json(path)["unlocked_piece_pool_options"].has("pawn_horde"), "saved in meta.json")
+
+
+func test_old_save_without_piece_pool_options_loads_the_defaults() -> void:
+	_write(JSON.stringify({"unlocked_piece_sets": ["standard", "fire"], "unlocked_artifacts": []}))
+	var meta := MetaStore.new(path)
+	assert_true(meta.is_piece_set_unlocked("fire"))
+	assert_eq(meta.unlocked_piece_pool_options, ["default"] as Array[String])
+
+
+func test_unknown_piece_pool_option_ids_are_dropped() -> void:
+	_write(JSON.stringify({"unlocked_piece_pool_options": ["pawn_horde", "communist", 5, "pawn_horde"]}))
+	assert_eq(MetaStore.new(path).unlocked_piece_pool_options, ["default", "pawn_horde"] as Array[String])
 
 
 func test_unlock_random_artifact_until_all_unlocked() -> void:

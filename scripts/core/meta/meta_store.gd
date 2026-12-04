@@ -8,6 +8,8 @@ const DEFAULT_PATH := "user://meta.json"
 var path: String
 var unlocked_piece_sets: Array[String] = []
 var unlocked_artifacts: Array[String] = []
+## D99: saved as "unlocked_piece_pool_options"; a save without it keeps the defaults.
+var unlocked_piece_pool_options: Array[String] = []
 
 
 func _init(file_path: String = DEFAULT_PATH) -> void:
@@ -23,11 +25,24 @@ func is_artifact_unlocked(artifact_id: String) -> bool:
 	return unlocked_artifacts.has(artifact_id)
 
 
+func is_piece_pool_option_unlocked(piece_pool_option_id: String) -> bool:
+	return unlocked_piece_pool_options.has(piece_pool_option_id)
+
+
 ## Returns true if the set was newly unlocked.
 func unlock_piece_set(set_id: String) -> bool:
 	if not _known_piece_sets().has(set_id) or unlocked_piece_sets.has(set_id):
 		return false
 	unlocked_piece_sets.append(set_id)
+	save()
+	return true
+
+
+## Returns true if the piece pool option was newly unlocked (D94).
+func unlock_piece_pool_option(piece_pool_option_id: String) -> bool:
+	if not _known_piece_pool_options().has(piece_pool_option_id) or unlocked_piece_pool_options.has(piece_pool_option_id):
+		return false
+	unlocked_piece_pool_options.append(piece_pool_option_id)
 	save()
 	return true
 
@@ -51,6 +66,9 @@ func reset_to_defaults() -> void:
 	for set_id in GameConfig.data("piece_sets")["default_unlocked"]:
 		unlocked_piece_sets.append(String(set_id))
 	unlocked_artifacts.clear()
+	unlocked_piece_pool_options.clear()
+	for piece_pool_option_id in GameConfig.data("piece_pool_options")["default_unlocked"]:
+		unlocked_piece_pool_options.append(String(piece_pool_option_id))
 
 
 func load_from_disk() -> void:
@@ -63,6 +81,7 @@ func load_from_disk() -> void:
 	var saved: Dictionary = json.data
 	_merge_known(unlocked_piece_sets, saved.get("unlocked_piece_sets", []), _known_piece_sets())
 	_merge_known(unlocked_artifacts, saved.get("unlocked_artifacts", []), _artifact_pool())
+	_merge_known(unlocked_piece_pool_options, saved.get("unlocked_piece_pool_options", []), _known_piece_pool_options())
 
 
 func save() -> bool:
@@ -73,6 +92,7 @@ func save() -> bool:
 	file.store_string(JSON.stringify({
 		"unlocked_piece_sets": unlocked_piece_sets,
 		"unlocked_artifacts": unlocked_artifacts,
+		"unlocked_piece_pool_options": unlocked_piece_pool_options,
 	}, "  "))
 	file.close()
 	return true
@@ -95,4 +115,10 @@ func _known_piece_sets() -> Array[String]:
 func _artifact_pool() -> Array[String]:
 	var ids: Array[String] = []
 	ids.assign(GameConfig.data("artifacts")["unlock_pool"])
+	return ids
+
+
+func _known_piece_pool_options() -> Array[String]:
+	var ids: Array[String] = []
+	ids.assign(GameConfig.data("piece_pool_options")["options"].keys())
 	return ids

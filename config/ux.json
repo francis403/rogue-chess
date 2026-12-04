@@ -12,6 +12,9 @@
 		"window_mode": "fullscreen",
 		"large_text": false
 	},
+	"start_select": {
+		"tiles_per_row": 4
+	},
 	"anim_speeds": {
 		"normal": 1.0,
 		"fast": 0.55,

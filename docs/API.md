@@ -148,7 +148,7 @@ MAP -> choose_node(): match/boss node -> MATCH_SETUP -> MATCH -> REWARD -> MAP
 					  shop node       -> SHOP     -> MAP
 					  coaching node   -> COACHING -> MAP
 finish_match(): loss (any node)  -> RUN_END (+1 random artifact unlocked, D37)
-				boss win         -> RUN_END (Fire unlocked)
+				boss win         -> RUN_END (Fire and Pawn Horde unlocked, D94)
 ```
 
 `run.phase` (enum), `run.phase_name()` ("MAP", ...), `run.is_over()` (phase == RUN_END).
@@ -164,6 +164,7 @@ Every action returns `{"ok": bool, "error": String}` (`error` is "" on success, 
 | `run_seed` | int | |
 | `phase` | `Phase` | |
 | `piece_set` | String | "" until chosen |
+| `piece_pool_option` | String | "" until chosen (D89) |
 | `artifacts` | `Array[String]` | chosen at run start, plus any bought in the shop |
 | `collection` | `Array[PieceData]` | every piece owned, all in `piece_set`; upgrades live on the pieces |
 | `deck` | `Array[CardData]` | the run deck |
@@ -175,14 +176,16 @@ Every action returns `{"ok": bool, "error": String}` (`error` is "" on success, 
 | `meta` | `MetaStore` | unlock store |
 | `logger` | `RunLogger` | run log |
 
-Starting collection = `economy.json: starting_collection` in the chosen set. Starting deck = one card per non-king piece type owned + one Move (6 cards). Points start at `starting_points`.
+Starting collection = the piece pool option's `piece_pool_options.json: collection` (Pawn Horde: king + 11 pawns), else `economy.json: starting_collection`, in the chosen set (D90). Starting deck = one card per non-king piece type owned + one Move (Default: 6 cards, Pawn Horde: Pawn + Move, D93). Points start at `starting_points`.
 
 ### Piece set and artifacts
 
 | call | returns | phase |
 |---|---|---|
 | `available_piece_sets()` | `[{id, name, desc, locked: bool}]` (all sets, Fire locked until unlocked) | any |
-| `choose_piece_set(id)` | result; builds collection + deck, starts the run log | SET_SELECT |
+| `available_piece_pool_options()` | `[{id, name, desc, locked: bool, pieces: Array[String], pawn_ranks: Array[int], deck_size: int}]` playable piece pool options in config order (not `coming_soon`). `pieces`: the starting collection's piece types in config order (D90); `pawn_ranks`: as `pawn_ranks()` for that piece pool option (D91); `deck_size`: the starting card deck's size (one card per non-king type + Move, D93). The same helpers build the real run | any |
+| `default_piece_pool_option()` | String, `piece_pool_options.json: default` ("default") | any |
+| `choose_piece_set(id, piece_pool_option_id = "")` | result; `""` = `default_piece_pool_option()`. Refused (nothing changes): unknown/locked set, "Unknown piece pool option: <id>", "Piece pool option <id> is locked". Sets `piece_pool_option`, builds collection + deck, starts the run log (D95) | SET_SELECT |
 | `available_artifacts()` | `[{id, name, desc}]` unlocked ones | any |
 | `max_starting_artifacts()` | int (2) | any |
 | `choose_artifacts(ids: Array)` | result; 0..max distinct unlocked ids | ARTIFACT_SELECT |
@@ -207,9 +210,10 @@ A roster is `Array` of `{"piece": PieceData, "square": Vector2i}`.
 - `draw_weight(piece) -> float` — the one draw-weight hook (D82): 1.0 × the upgrade's `draw_weight` × each owned artifact's `draw_weights[type]`; ≤ 0 never drawn. `is_guaranteed(piece) -> bool` — holds `guaranteed` (Called Up, D81).
 - `king_square() -> Vector2i` — `match.json: king_square` ((2, 0) = c1), where the king starts without the Travel Throne (D72).
 - `has_free_king() -> bool` — `artifacts` has `free_king` (Travel Throne, D73).
-- `allowed_deploy_squares(piece: PieceData) -> Array[Vector2i]` — the squares the piece may start on, ignoring occupancy (D71–D73): a pawn (upgraded or not) every square of rank `match.json: pawn_rank` (1), any other non-king piece every square of rank `piece_rank` (0), the king `[king_square()]`, or every square of ranks 0..`deploy_rows - 1` with the Travel Throne.
-- `deploy_square_error(piece: PieceData, square: Vector2i) -> String` — "" if `allowed_deploy_squares(piece)` has the square, else the player-facing reason in board ranks 1–6 (D77): "Pawns can only start on rank 2", "Your rook can only start on rank 1", "Your king starts on c1. The Travel Throne (shop) lets you move it", with the artifact "Your king can only start on ranks 1-2".
-- `default_roster() -> Array[Dictionary]` — the "Auto" button (D74), from `deploy_pool()` only: the king on `king_square()` (also with the Travel Throne), up to `economy.json: default_roster.pawns` pawns (upgraded first) on the pawn rank centre-out, then the highest `deploy_cost()` pieces that still fit the budget (upgraded first on ties) on the piece rank's free squares centre-out. Nothing overflows to the other rank. Always valid.
+- `pawn_ranks() -> Array[int]` — the run's piece pool option's `pawn_ranks` (Auto fill order), else `[match.json: pawn_rank]` = `[1]`; the default piece pool option's before a run starts (D91). Pawn Horde: `[1, 0]`.
+- `allowed_deploy_squares(piece: PieceData) -> Array[Vector2i]` — the squares the piece may start on, ignoring occupancy (D71–D73, D91): a pawn (upgraded or not) every square of each `pawn_ranks()` rank, in that order, any other non-king piece every square of rank `piece_rank` (0), the king `[king_square()]`, or every square of ranks 0..`deploy_rows - 1` with the Travel Throne.
+- `deploy_square_error(piece: PieceData, square: Vector2i) -> String` — "" if `allowed_deploy_squares(piece)` has the square, else the player-facing reason in board ranks 1–6 (D77): "Pawns can only start on rank 2" (several pawn ranks: "Pawns can only start on ranks 1-2"), "Your rook can only start on rank 1", "Your king starts on c1. The Travel Throne (shop) lets you move it", with the artifact "Your king can only start on ranks 1-2".
+- `default_roster() -> Array[Dictionary]` — the "Auto" button (D74, D92), from `deploy_pool()` only: the king on `king_square()` (also with the Travel Throne), up to the pawn quota (the piece pool option's `auto_pawns`, else `economy.json: default_roster.pawns`) pawns (upgraded first) on the first pawn rank centre-out, then the highest `deploy_cost()` pieces that still fit the budget (upgraded first on ties) on the piece rank's free squares centre-out, then the rest of the quota on the other pawn ranks' free squares centre-out (never `king_square()`). With one pawn rank nothing overflows. Always valid.
 - `validate_roster(roster) -> {ok, error, cost}` — pieces must be in the collection (matched by uid) and in `deploy_pool()` ("Your knight is not in this match's pool"), no duplicates, squares with x 0..5 and y 0..1, each on a square `deploy_square_error()` allows (its text is the error), squares unique, king present (free), total `deploy_cost()` ≤ budget (Deploy −1 and Fire −1 included). `cost` only on success.
 - `match_holes() -> Array[Vector2i]` — the holes rolled by `choose_node()` for the coming match ([] without Sinkholes on either side, and outside MATCH_SETUP), for drawing on the setup board.
 - `build_match_setup(roster) -> Dictionary` (MATCH_SETUP only; moves to MATCH). On failure returns `{"ok": false, "error": ...}` and stays in MATCH_SETUP; on success (no `ok` key):
@@ -229,7 +233,7 @@ Player pieces and cards are **copies** (same uid) so the match can never change 
  "shields_consumed": [player PieceData uids], "player_pieces_used": [player PieceData uids],
  "player_pieces_moved": [player PieceData uids]}
 ```
-Only `winner` is required. Effects: pieces in `shields_consumed` that still have "shield" lose it (D20, win or loss); win → +`win_points` (2), `wins` + 1; the match is logged; then non-boss win → REWARD, boss win → unlock Fire → RUN_END, loss → unlock one random artifact → RUN_END.
+Only `winner` is required. Effects: pieces in `shields_consumed` that still have "shield" lose it (D20, win or loss); win → +`win_points` (2), `wins` + 1; the match is logged; then non-boss win → REWARD, boss win → unlock `piece_sets.json: boss_unlock` (Fire) and every `piece_pool_options.json: boss_unlock` id (Pawn Horde) → RUN_END (D94), loss → unlock one random artifact → RUN_END.
 
 ### Reward (REWARD → MAP)
 
@@ -256,18 +260,18 @@ Only `winner` is required. Effects: pieces in `shields_consumed` that still have
 
 ### Run end (RUN_END)
 
-- `unlock_result() -> {"kind": "artifact"|"piece_set", "id": String ("" if nothing new was left), "is_new": bool, "text": String}` ({} before the run ends).
-- `summary() -> {"result": "won"|"lost", "boss_defeated": bool, "floors_cleared": int, "floors_total": int, "wins": int, "points": int, "piece_set": String, "artifacts": [..], "visited": [..], "deck": [CardData.to_dict()], "collection": [PieceData.to_dict()], "upgraded_pieces": [PieceData.to_dict()], "unlock": unlock_result()}`.
+- `unlock_result() -> {"kind": "artifact"|"piece_set", "id": String ("" if nothing new was left), "is_new": bool, "text": String}` ({} before the run ends). A boss win (`kind` "piece_set") adds `"set_is_new": bool` and `"piece_pool_options": [{"id", "name", "is_new"}]`; `is_new` is true if the set or any piece pool option is new, `text` has one line per unlock joined by "\n" ("New piece set unlocked: Fire\nNew piece pool unlocked: Pawn Horde", "Pawn Horde was already unlocked.") (D94).
+- `summary() -> {"result": "won"|"lost", "boss_defeated": bool, "floors_cleared": int, "floors_total": int, "wins": int, "points": int, "piece_set": String, "piece_pool_option": String, "artifacts": [..], "visited": [..], "deck": [CardData.to_dict()], "collection": [PieceData.to_dict()], "upgraded_pieces": [PieceData.to_dict()], "unlock": unlock_result()}`.
 
 ### MetaStore (`scripts/core/meta/meta_store.gd`)
 
-`MetaStore.new(path = "user://meta.json")` loads immediately; missing/corrupt file or unknown ids → defaults (`piece_sets.json: default_unlocked`, no artifacts). Vars `unlocked_piece_sets`, `unlocked_artifacts` (`Array[String]`). `is_piece_set_unlocked(id)`, `is_artifact_unlocked(id)`, `unlock_piece_set(id) -> bool` (true if new), `unlock_random_artifact(rng) -> String` ("" if all unlocked), `load_from_disk()`, `save() -> bool`, `reset_to_defaults()` (memory only). Unlocks save immediately.
+`MetaStore.new(path = "user://meta.json")` loads immediately; missing/corrupt file or unknown ids → defaults (`piece_sets.json: default_unlocked`, no artifacts). Vars `unlocked_piece_sets`, `unlocked_artifacts`, `unlocked_piece_pool_options` (`Array[String]`; piece pool options default to `piece_pool_options.json: default_unlocked`, a save without `unlocked_piece_pool_options` keeps them, D99). `is_piece_set_unlocked(id)`, `is_artifact_unlocked(id)`, `is_piece_pool_option_unlocked(id)`, `unlock_piece_set(id) -> bool` (true if new), `unlock_piece_pool_option(id) -> bool` (true if new; unknown or already unlocked → false), `unlock_random_artifact(rng) -> String` ("" if all unlocked), `load_from_disk()`, `save() -> bool`, `reset_to_defaults()` (memory only). Unlocks save immediately.
 
 ### RunLogger (`scripts/core/meta/run_logger.gd`)
 
-`RunLogger.new(directory = "user://logs/")`. RunSession calls it; other code only reads. One file per run, `run_<yyyymmddThhmmss>_<seed>.json` (suffix `_2`, ... if taken), rewritten after every entry:
+`RunLogger.new(directory = "user://logs/")`. RunSession calls it (`start_run(run_seed, piece_set, artifacts, piece_pool_option)`); other code only reads. One file per run, `run_<yyyymmddThhmmss>_<seed>.json` (suffix `_2`, ... if taken), rewritten after every entry:
 ```
-{"seed", "started_at", "finished_at", "piece_set", "artifacts",
+{"seed", "started_at", "finished_at", "piece_set", "piece_pool_option", "artifacts",
  "matches": [{"node", "floor", "opponent", "result": "win"|"loss", "reason", "scores",
 			  "deck": [card dicts at the win/loss], "roster": [piece dicts + "square": [x, y]],
 			  "pieces_used": [roster piece dicts, pre-match upgrades], "pieces_moved": [roster piece dicts, pre-match upgrades],

@@ -1,7 +1,7 @@
 extends GutTest
 ## A full first run through the real UI scenes: title -> set select -> (no artifact step)
 ## -> map -> matches (moves clicked card/piece/target), reward, shop, coaching -> boss
-## -> run end with the Fire unlock -> "Start new run" -> set select with a fresh run.
+## -> run end with the Fire unlock -> "Start new run" -> start screen with a fresh run.
 
 const UiDriver := preload("res://tests/integration/ui_helpers/ui_driver.gd")
 const RunHelper := preload("res://tests/unit/run/run_test_helper.gd")
@@ -17,6 +17,10 @@ const REAL_META_PATH := "user://meta.json"
 ## until iteration 2) now loses the boss; 5 wins it.
 const RUN_SEEDS := [5, 8, 1, 7, 2, 3]
 const ROUTE := ["M1", "L2", "L3", "L4", "L5", "L6", "BOSS"]
+## Start screen tiles: piece pool options 0-3 (Default, Pawn Horde, ...), then piece sets 4-7 (Standard, Fire, ...).
+const HORDE_TILE := 1
+const STANDARD_TILE := 4
+const FIRE_TILE := 5
 
 var ui: UiDriver
 var _saved_pool_size: int
@@ -71,6 +75,7 @@ func test_first_run_end_to_end_through_the_ui() -> void:
 	assert_eq(unlock.get("id"), "fire")
 	assert_true(unlock.get("is_new", false))
 	assert_true(_has_label(ui.screen(), "Fire pieces"), "run end shows the Fire unlock")
+	assert_true(_has_label(ui.screen(), "New piece pool: Pawn Horde"), "run end shows the Pawn Horde unlock")
 	assert_true(_has_label(ui.screen(), "The boss has fallen"))
 	assert_true(Game.unlocks().is_piece_set_unlocked("fire"))
 	assert_true(MetaStore.new(ui.meta_path()).is_piece_set_unlocked("fire"), "unlock saved to the temp meta file")
@@ -86,7 +91,8 @@ func test_first_run_end_to_end_through_the_ui() -> void:
 	assert_eq(Game.run.points, 0)
 	assert_eq(Game.run.visited, [] as Array[String])
 	var tiles := ui.select_tiles()
-	assert_false(tiles[1].is_locked, "Fire is unlocked for the next run")
+	assert_false(tiles[FIRE_TILE].is_locked, "Fire is unlocked for the next run")
+	assert_false(tiles[HORDE_TILE].is_locked, "Pawn Horde is unlocked for the next run")
 
 	assert_eq(ui.failures, [] as Array[String], "every click played the expected card; Redraw/End turn states were right")
 	assert_eq(UiDriver.read(REAL_META_PATH), real_meta_before, "the real meta.json is never touched")
@@ -103,15 +109,17 @@ func _first_run(run_seed: int) -> bool:
 	assert_true(await ui.wait_screen("SET_SELECT"))
 	assert_ne(Game.run, unseeded_run)
 
-	# Set select: Fire is locked on the first run, Standard starts it; the artifact step is skipped.
+	# Start screen: Fire is locked on the first run, Default + Standard start it; the artifact step is skipped.
 	var tiles := ui.select_tiles()
-	assert_eq(tiles.size(), 2, "Standard and Fire tiles")
-	assert_true(tiles[1].is_locked, "Fire is locked on the first run")
-	ui.click(tiles[1])
+	assert_eq(tiles.size(), 8, "four piece pool and four piece set tiles")
+	assert_true(tiles[FIRE_TILE].is_locked, "Fire is locked on the first run")
+	ui.click(tiles[FIRE_TILE])
 	assert_eq(Game.run.piece_set, "", "clicking the locked Fire tile does nothing")
-	ui.click(tiles[0])
+	assert_true(tiles[STANDARD_TILE].is_selected, "Standard stays selected")
+	assert_true(ui.press(ui.button("Start run")))
 	assert_true(await ui.wait_screen("MAP"), "no artifact is unlocked, so the artifact step is skipped")
 	assert_eq(Game.run.piece_set, "standard")
+	assert_eq(Game.run.piece_pool_option, "default")
 	assert_eq(Game.run.artifacts, [] as Array[String])
 
 	for node_id: String in ROUTE:

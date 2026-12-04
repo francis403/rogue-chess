@@ -18,6 +18,10 @@ const ROW_TOKEN := 40.0
 const DECK_CARD := Vector2(72, 101)
 ## Wide enough for a 10-card deck on one row (the unlock panel is 340).
 const SUMMARY_WIDTH := 760
+## The unlock panel's piece tokens (a new set's row, a new piece pool option's pawn) and the width of its text.
+const UNLOCK_TOKEN := 44.0
+const PIECE_POOL_OPTION_TOKEN := 32.0
+const UNLOCK_TEXT := 300
 
 var _stats: Array[Label] = []
 ## The unlock panel's sealed emblem (a new unlock only), until it opens.
@@ -166,13 +170,19 @@ func _unlock_panel(unlock: Dictionary) -> PanelContainer:
 		_seal = Seal.new()
 		panel.add_child(_seal)
 	if is_new and unlock["kind"] == "piece_set":
-		var tokens := Ui.hbox(Metrics.XS)
-		for piece_type in ["pawn", "knight", "bishop", "rook", "queen"]:
-			tokens.add_child(PieceToken.create(44, PieceData.new(piece_type, unlock["id"])))
-		column.add_child(tokens)
-		column.add_child(Ui.label("%s pieces" % Ui.piece_set_name(unlock["id"]), "H1", Palette.EMBER))
-		column.add_child(Ui.wrapped(String(GameConfig.data("piece_sets")["sets"][unlock["id"]]["desc"]), "Body", 300))
-		column.add_child(Ui.wrapped("Pick the set when you start a run.", "Caption", 300))
+		# A boss win may open a piece set, piece pool options or both (D94): one block each.
+		var new_piece_pool_options: Array = unlock.get("piece_pool_options", []).filter(func(piece_pool_option: Dictionary) -> bool: return piece_pool_option["is_new"])
+		if unlock.get("set_is_new", true):
+			var tokens := Ui.hbox(Metrics.XS)
+			for piece_type in ["pawn", "knight", "bishop", "rook", "queen"]:
+				tokens.add_child(PieceToken.create(UNLOCK_TOKEN, PieceData.new(piece_type, unlock["id"])))
+			column.add_child(tokens)
+			column.add_child(Ui.label("%s pieces" % Ui.piece_set_name(unlock["id"]), "H1", Palette.EMBER))
+			column.add_child(Ui.wrapped(String(GameConfig.data("piece_sets")["sets"][unlock["id"]]["desc"]), "Body", UNLOCK_TEXT))
+		for piece_pool_option: Dictionary in new_piece_pool_options:
+			column.add_child(_piece_pool_option_block(piece_pool_option))
+		var what := "the set" if new_piece_pool_options.is_empty() else ("them" if unlock.get("set_is_new", true) else "the piece pool")
+		column.add_child(Ui.wrapped("Pick %s when you start a run." % what, "Caption", UNLOCK_TEXT))
 	elif is_new:
 		var emblem := ArtifactEmblem.create(unlock["id"])
 		emblem.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -185,6 +195,19 @@ func _unlock_panel(unlock: Dictionary) -> PanelContainer:
 		column.add_child(Ui.label("Nothing new", "H2", Palette.IVORY_SOFT))
 		column.add_child(Ui.wrapped(String(unlock.get("text", "")), "Body", 300))
 	return panel
+
+
+## A newly unlocked piece pool option (D94): a pawn token beside "New piece pool: <name>", its description under them.
+func _piece_pool_option_block(piece_pool_option: Dictionary) -> VBoxContainer:
+	var block := Ui.vbox(Metrics.XS)
+	var headline := Ui.hbox(Metrics.S)
+	var token := PieceToken.create(PIECE_POOL_OPTION_TOKEN, PieceData.new("pawn"))
+	token.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	headline.add_child(token)
+	headline.add_child(Ui.label("New piece pool: %s" % piece_pool_option["name"], "H2"))
+	block.add_child(headline)
+	block.add_child(Ui.wrapped(String(GameConfig.data("piece_pool_options")["options"][piece_pool_option["id"]]["desc"]), "Body", UNLOCK_TEXT))
+	return block
 
 
 func _summary_panel(summary: Dictionary) -> PanelContainer:

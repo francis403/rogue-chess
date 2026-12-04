@@ -42,7 +42,7 @@ Code cites these by number, so numbers are never reused. Removed decisions stay,
 
 ## Artifacts
 - D26. Artifacts and pools in `artifacts.json`. Pick up to `max_starting_artifacts` unlocked ones at run start.
-- D27. Trophy Case: +1 to the owner for every capture credited to them.
+- D27. Trophy Case: +1 for every capture credited to the owner, and +1 for every one of the owner's pieces credited to the opponent (normal, explosion or burn-out). Both sides own it → +2.
 - D28. Sinkholes: 2–4 holes on empty squares of ranks 2–3 (rolled at setup, D75).
 - D29. Powder Keg: when the owner captures, the 8 surrounding squares explode (both sides, not the attacker), no chains. Each victim scores for its owner's opponent.
 - D30. The boss gets `artifact_count` = 3 distinct artifacts from `opponent_pool` (D69). Easy and Medium get none.
@@ -66,7 +66,7 @@ Code cites these by number, so numbers are never reused. Removed decisions stay,
 ## Implementation details
 - D43. A Fire piece blocked by a Shield didn't move, so it doesn't ignite.
 - D44. Fire's +2 applies only to the direct capture, not explosion victims.
-- D45. A burn-out ignores Shields and Powder Keg but counts for Trophy Case.
+- D45. A burn-out ignores Shields and Powder Keg but counts for either side's Trophy Case (D27).
 - D46. Trophy Case also counts 0-value captures.
 - D47. A promoted pawn keeps its set and burn timer.
 - D48. Match results list deployed (`player_pieces_used`) and moved (`player_pieces_moved`) pieces.
@@ -123,3 +123,17 @@ Spec: [specs/random-piece-pool.md](specs/random-piece-pool.md).
 
 ## Map
 - D88. One start node: the centre node `M1`, which leads to all three floor-2 nodes.
+
+## Piece pool options (piece type select)
+Spec: [specs/piece-type-select.md](specs/piece-type-select.md).
+- D89. The start screen's top row (the brief's "piece type") is a **piece pool option** (`piece_pool_option` in code and config, "Piece pool" on screen): it decides the collection the match pools are drawn from; the bottom row (the brief's "deck modification") stays the **piece set** (`piece_set` ids), because "deck" is the card deck.
+- D90. Piece pool options live in `piece_pool_options.json`. Default has no `collection` and uses `economy.json: starting_collection`; Pawn Horde's collection is the king + 11 pawns.
+- D91. A piece pool option's `pawn_ranks` lists where its pawns may start (Auto fill order). Default: `[pawn_rank]`. Pawn Horde: `[1, 0]` (board ranks 2 and 1). King (D72–D73) and non-pawn (D71) rules are unchanged.
+- D92. Auto: pawns on the first pawn rank up to the quota (`auto_pawns`, else `default_roster.pawns`), then non-pawns on the piece rank, then the rest of the pawn quota on the other pawn ranks' free squares. With one pawn rank this is D74. Pawn Horde's quota is 11.
+- D93. The starting card deck keeps its rule (one card per non-king type + Move): Pawn Horde starts with Pawn + Move. `min_deck_size` only limits card removal.
+- D94. A boss win unlocks `piece_sets.json: boss_unlock` (Fire) and every `piece_pool_options.json: boss_unlock` id (Pawn Horde). Temporary; the trigger stays in config. `unlock_result()` keeps the piece-set keys and adds `set_is_new` and `piece_pool_options`.
+- D95. Any unlocked piece pool option goes with any unlocked piece set. Default and Standard are preselected; the run starts only on Start run.
+- D96. Communist (`piece_pool_options.json: coming_soon`) and filler tiles up to `ux.json: start_select.tiles_per_row` (4) are locked placeholders; nothing of their rules is implemented.
+- D97. Every piece pool option uses the same pool size, deploy budget, shop, coaching and opponents. A Pawn Horde may buy other pieces in the shop; Called Up is never offered on pawns (D86), so a pawns-only Horde gets no upgrade offer.
+- D98. The sim bot picks a random unlocked piece pool option and piece set.
+- D99. `meta.json` gains `unlocked_piece_pool_options`; a save without it loads the default piece pool options.

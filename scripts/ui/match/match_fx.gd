@@ -693,8 +693,11 @@ func _score_floats(event: Dictionary, base_format: String) -> Array[Array]:
 ## Flashes the chip of each artifact that added points to a capture, in its owner's panel.
 func _flash_bonuses(event: Dictionary) -> void:
 	for part in EventText.bonuses(event, artifacts):
-		var owner: int = event["by_side"] if part["id"] == "capture_bonus" else PLAYER
-		view.flash_artifact(owner, part["id"])
+		if part["id"] == "capture_bonus":
+			for owner in EventText.trophy_owners(event, artifacts):
+				view.flash_artifact(owner, part["id"])
+		else:
+			view.flash_artifact(PLAYER, part["id"])
 
 
 ## The opponent's captures sound darker than the player's (when that sound exists).

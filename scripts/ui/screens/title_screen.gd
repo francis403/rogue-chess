@@ -119,13 +119,23 @@ func _unlock_panel() -> PanelContainer:
 	panel.add_child(column)
 	var sets: Dictionary = GameConfig.data("piece_sets")["sets"]
 	var pool: Array = GameConfig.data("artifacts")["unlock_pool"]
-	column.add_child(_progress_line("Piece sets", meta.unlocked_piece_sets.size(), sets.size()))
+	# Piece sets and piece pool options (D89, D94) side by side, so the panel keeps its height.
+	var tracks := Ui.hbox(Metrics.XL)
 	var set_row := Ui.hbox(Metrics.XS + 2)
 	for set_id: String in sets:
 		var is_open := meta.is_piece_set_unlocked(set_id)
 		set_row.add_child(Ui.chip(Ui.piece_set_name(set_id) if is_open else "%s · locked" % Ui.piece_set_name(set_id),
 			Palette.BRASS if is_open else Palette.IVORY_FAINT, sets[set_id]["desc"]))
-	column.add_child(set_row)
+	tracks.add_child(_track("Piece sets", meta.unlocked_piece_sets.size(), sets.size(), set_row))
+	var piece_pool_options: Dictionary = GameConfig.data("piece_pool_options")["options"]
+	var piece_pool_option_row := Ui.hbox(Metrics.XS + 2)
+	for piece_pool_option_id: String in piece_pool_options:
+		var piece_pool_option_name := String(piece_pool_options[piece_pool_option_id]["name"])
+		var is_open := meta.is_piece_pool_option_unlocked(piece_pool_option_id)
+		piece_pool_option_row.add_child(Ui.chip(piece_pool_option_name if is_open else "%s · locked" % piece_pool_option_name,
+			Palette.BRASS if is_open else Palette.IVORY_FAINT, piece_pool_options[piece_pool_option_id]["desc"]))
+	tracks.add_child(_track("Piece pools", meta.unlocked_piece_pool_options.size(), piece_pool_options.size(), piece_pool_option_row))
+	column.add_child(tracks)
 	column.add_child(Ui.rule(Palette.RULE_SOFT))
 	column.add_child(_progress_line("Artifacts", meta.unlocked_artifacts.size(), pool.size()))
 	var artifact_row := Ui.hbox(Metrics.XS + 2)
@@ -135,6 +145,15 @@ func _unlock_panel() -> PanelContainer:
 			Palette.BRASS if is_open else Palette.IVORY_FAINT, Ui.artifact_desc(artifact_id) if is_open else "Lose a match to unlock a random artifact"))
 	column.add_child(artifact_row)
 	return panel
+
+
+## One unlock track of the top row: its progress line over its chips, half the panel wide.
+func _track(text: String, unlocked: int, total: int, chips: HBoxContainer) -> VBoxContainer:
+	var track := Ui.vbox(Metrics.M)
+	track.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track.add_child(_progress_line(text, unlocked, total))
+	track.add_child(chips)
+	return track
 
 
 ## "PIECE SETS ······ ▮▯ 1 / 2 unlocked"

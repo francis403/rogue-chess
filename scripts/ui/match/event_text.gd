@@ -25,19 +25,31 @@ static func reason_text(reason: String, player_won: bool) -> String:
 
 
 ## The artifact points inside a capture's (or burn-out's) `points`, as
-## [{"id": artifact id, "points": n}]: the credited side's Trophy Case, then the
-## player's Deep Vision penalty when a player piece is taken. The engine folds
-## them into `points` (D27, D68); `artifacts` is [player's ids, opponent's ids].
+## [{"id": artifact id, "points": n}]: Trophy Case (the capturer's and the victim
+## owner's, summed: trophy_owners()), then the player's Deep Vision penalty when a
+## player piece is taken. The engine folds them into `points` (D27, D68);
+## `artifacts` is [player's ids, opponent's ids].
 static func bonuses(event: Dictionary, artifacts: Array) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	if not event["type"] in ["capture", "burn_out"] or (artifacts[0] as Array).is_empty() and (artifacts[1] as Array).is_empty():
 		return found
 	var table: Dictionary = GameConfig.data("artifacts")["artifacts"]
-	if (artifacts[int(event["by_side"])] as Array).has("capture_bonus"):
-		found.append({"id": "capture_bonus", "points": int(table["capture_bonus"]["amount"])})
+	var trophies := trophy_owners(event, artifacts).size()
+	if trophies > 0:
+		found.append({"id": "capture_bonus", "points": trophies * int(table["capture_bonus"]["amount"])})
 	if int(event["side"]) == ChessMatch.PLAYER and (artifacts[ChessMatch.PLAYER] as Array).has("foresight"):
 		found.append({"id": "foresight", "points": int(table["foresight"]["penalty"])})
 	return found
+
+
+## The sides whose Trophy Case adds to this capture (D27): the credited side and the
+## victim's owner, each if it holds one.
+static func trophy_owners(event: Dictionary, artifacts: Array) -> Array[int]:
+	var owners: Array[int] = []
+	for owner in [int(event["by_side"]), int(event["side"])]:
+		if (artifacts[owner] as Array).has("capture_bonus") and not owners.has(owner):
+			owners.append(owner)
+	return owners
 
 
 ## ", incl. +1 Trophy Case" for the artifact points in a capture, else "".

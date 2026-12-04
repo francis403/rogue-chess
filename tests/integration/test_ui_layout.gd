@@ -253,3 +253,74 @@ func test_coaching_fits_the_window_with_large_text() -> void:
 		for panel: Control in ui.screen()._panels:
 			assert_true(_window().encloses(panel.get_global_rect()), "an offer inside the window (large text %s)" % is_large)
 		Game.run = null
+
+
+## The start screen's two rows of four tiles, the status line and Start run fit
+## 1280x720 at both text sizes, with nothing in a tile spilling out of it (fresh
+## meta and with Pawn Horde + Fire unlocked).
+func test_start_screen_fits_the_window_with_large_text() -> void:
+	for is_unlocked in [false, true]:
+		if is_unlocked:
+			Game.unlocks().unlock_piece_set("fire")
+			Game.unlocks().unlock_piece_pool_option("pawn_horde")
+		for is_large in [false, true]:
+			Settings.set_value("large_text", is_large)
+			Game.new_run(11)
+			assert_true(await ui.wait_screen("SET_SELECT"))
+			await ui.frames(3)
+			var context := "unlocked %s, large text %s" % [is_unlocked, is_large]
+			ui.press_key(KEY_8)  # a filler: the longest refusal in the status line
+			await ui.frames(3)
+			assert_string_contains(ui.screen()._status.text, "locked", "the refusal is shown (%s)" % context)
+			var tiles: Array = ui.select_tiles()
+			assert_eq(tiles.size(), 8)
+			for tile: Control in tiles:
+				var rect: Rect2 = tile.get_global_rect()
+				assert_true(_window().encloses(rect), "a tile inside the window (%s)" % context)
+				assert_true(tile.get_combined_minimum_size().y <= rect.size.y + 0.5, "a tile is as tall as its content (%s)" % context)
+				for label: Label in UiDriver.find_all(tile, Label):
+					assert_true(rect.grow(0.5).encloses(label.get_global_rect()), "'%s' inside its tile (%s)" % [label.text, context])
+			assert_true(tiles[0].get_global_rect().end.y < tiles[4].get_global_rect().position.y, "the rows don't overlap (%s)" % context)
+			var start: Button = ui.button("Start run")
+			assert_true(_window().encloses(start.get_global_rect()), "Start run inside the window (%s)" % context)
+			assert_true(tiles[4].get_global_rect().end.y <= ui.screen()._status.get_global_rect().position.y + 0.5, "the status line under the tiles (%s)" % context)
+			Game.run = null
+
+
+## A boss win on a fresh meta unlocks Fire and Pawn Horde: the run end's unlock
+## panel (set block + piece pool option block) and its buttons fit 1280x720 at both text sizes.
+func test_boss_win_run_end_fits_with_both_unlocks() -> void:
+	for is_large in [false, true]:
+		Settings.set_value("large_text", is_large)
+		Game.unlocks().reset_to_defaults()
+		await _to_map()
+		var run := Game.run
+		for node_id: String in ["M1", "L2", "L3", "L4", "L5", "L6", "BOSS"]:
+			run.choose_node(node_id)
+			match run.map.node(node_id)["type"]:
+				"shop":
+					run.leave_shop()
+				"coaching":
+					run.leave_coaching()
+				_:
+					run.build_match_setup(run.default_roster())
+					run.finish_match({"winner": 0, "reason": "score", "scores": [10, 4]})
+					if node_id != "BOSS":
+						run.skip_reward()
+		assert_true(run.unlock_result()["set_is_new"])
+		Game.show_phase()
+		assert_true(await ui.wait_screen("RUN_END"))
+		await ui.frames(3)
+		var piece_pool_option_label := _label(ui.screen(), "New piece pool: Pawn Horde")
+		assert_not_null(piece_pool_option_label, "the piece pool block is shown")
+		var panel := piece_pool_option_label.get_parent()
+		while not panel is PanelContainer:
+			panel = panel.get_parent()
+		var panel_rect: Rect2 = (panel as Control).get_global_rect()
+		assert_true(_window().encloses(panel_rect), "the unlock panel fits (large text %s)" % is_large)
+		for label: Label in UiDriver.find_all(panel, Label):
+			assert_true(panel_rect.grow(0.5).encloses(label.get_global_rect()), "'%s' inside the panel (large text %s)" % [label.text, is_large])
+		assert_not_null(_label(panel, "Fire pieces"), "the set block is shown")
+		for text: String in ["Title screen", "Start new run"]:
+			assert_true(_window().encloses(ui.button(text).get_global_rect()), "%s inside the window (large text %s)" % [text, is_large])
+		Game.run = null

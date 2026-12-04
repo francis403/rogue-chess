@@ -6,6 +6,8 @@ extends GutTest
 const UiDriver := preload("res://tests/integration/ui_helpers/ui_driver.gd")
 const REAL_META_PATH := "user://meta.json"
 const RunEndScreen := preload("res://scripts/ui/screens/run_end_screen.gd")
+## Start screen tiles: piece pool options 0-3, then piece sets 4-7 (Standard, Fire, ...).
+const FIRE_TILE := 5
 
 var ui: UiDriver
 
@@ -27,10 +29,13 @@ func test_second_run_with_unlocks_shows_artifacts_and_fire() -> void:
 	assert_true(ui.press(ui.button("New Game")))
 	assert_true(await ui.wait_screen("SET_SELECT"))
 	var tiles := ui.select_tiles()
-	assert_eq(tiles.size(), 2)
-	assert_false(tiles[1].is_locked, "Fire is selectable once unlocked")
-	ui.click(tiles[1])
-	ui.click(tiles[1])  # double click: the second pick is refused, nothing doubles
+	assert_eq(tiles.size(), 8)
+	assert_false(tiles[FIRE_TILE].is_locked, "Fire is selectable once unlocked")
+	ui.click(tiles[FIRE_TILE])
+	assert_true(tiles[FIRE_TILE].is_selected)
+	var start := ui.button("Start run")
+	assert_true(ui.press(start))
+	ui.force_press(start)  # double press: the second start is ignored, nothing doubles
 	assert_true(await ui.wait_screen("ARTIFACT_SELECT"), "artifacts are unlocked, so the artifact step is shown")
 	assert_eq(Game.run.piece_set, "fire")
 	assert_eq(Game.run.collection.size(), 16, "one starting collection, not two")
@@ -81,7 +86,7 @@ func test_losing_by_skipping_every_turn_ends_the_run_with_an_artifact_unlock() -
 	assert_true(await ui.wait_screen("SET_SELECT"))
 	Game.new_run(3)
 	assert_true(await ui.wait_screen("SET_SELECT"))
-	ui.click(ui.select_tiles()[0])
+	assert_true(ui.press(ui.button("Start run")))
 	assert_true(await ui.wait_screen("MAP"))
 	assert_true(ui.click_map_node("M1"))
 	assert_true(await ui.wait_screen("MATCH_SETUP"))
@@ -134,8 +139,8 @@ func test_losing_by_skipping_every_turn_ends_the_run_with_an_artifact_unlock() -
 	assert_true(ui.press(ui.button("Start new run")))
 	assert_true(await ui.wait_screen("SET_SELECT"))
 	assert_eq(Sfx.stinger_time_left(), 0.0, "leaving the run end fades its stinger out")
-	assert_true(ui.select_tiles()[1].is_locked, "Fire is still locked after a loss")
-	ui.click(ui.select_tiles()[0])
+	assert_true(ui.select_tiles()[FIRE_TILE].is_locked, "Fire is still locked after a loss")
+	assert_true(ui.press(ui.button("Start run")))
 	assert_true(await ui.wait_screen("ARTIFACT_SELECT"))
 	assert_eq(ui.select_tiles().size(), 1)
 	assert_true(ui.press(ui.button("Continue to the map")), "taking no artifact is allowed")

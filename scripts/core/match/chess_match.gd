@@ -640,7 +640,8 @@ func _card_can_move(card: CardData, piece: MatchPiece) -> bool:
 ## Scores a removed piece for `credited_side` (+ both sides' Trophy Case, D27) and records it.
 ## cause: "capture", "explosion" or "burn_out" (the latter emits a burn_out event).
 func _credit_capture(victim: MatchPiece, credited_side: int, extra_points: int, cause: String, events: Array[Dictionary]) -> void:
-	var points := victim.value() + extra_points + _sides[credited_side].artifact_amount("capture_bonus")
+	var trophy := _sides[credited_side].artifact_amount("capture_bonus") + _sides[victim.side].artifact_amount("capture_bonus")
+	var points := victim.value() + extra_points + trophy
 	# foresight's cost: a captured player piece is worth more to the opponent.
 	if victim.side == PLAYER:
 		points += _sides[PLAYER].artifact_amount("foresight", "penalty")

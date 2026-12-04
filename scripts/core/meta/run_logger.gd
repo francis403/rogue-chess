@@ -15,7 +15,7 @@ func _init(log_directory: String = DEFAULT_DIR) -> void:
 	directory = log_directory if log_directory.ends_with("/") else log_directory + "/"
 
 
-func start_run(run_seed: int, piece_set: String, artifacts: Array[String]) -> void:
+func start_run(run_seed: int, piece_set: String, artifacts: Array[String], piece_pool_option: String) -> void:
 	DirAccess.make_dir_recursive_absolute(directory)
 	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "")
 	run_file_path = _unique_path("run_%s_%d" % [stamp, run_seed])
@@ -23,6 +23,7 @@ func start_run(run_seed: int, piece_set: String, artifacts: Array[String]) -> vo
 		"seed": run_seed,
 		"started_at": Time.get_datetime_string_from_system(),
 		"piece_set": piece_set,
+		"piece_pool_option": piece_pool_option,
 		"artifacts": artifacts.duplicate(),
 		"matches": [],
 		"events": [],

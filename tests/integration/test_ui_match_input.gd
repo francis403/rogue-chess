@@ -23,9 +23,9 @@ func after_each() -> void:
 
 
 func _start_real_match() -> void:
-	var tile: SelectTile = ui.select_tiles()[0]
-	ui.click(tile)
-	ui.click(tile)  # double click on the set tile: one run start only
+	var start_button := ui.button("Start run")
+	assert_true(ui.press(start_button))
+	ui.force_press(start_button)  # double press on Start run: one run start only
 	assert_true(await ui.wait_screen("MAP"))
 	assert_eq(Game.run.collection.size(), 16)
 	var map_view: MapView = ui.find_all(ui.screen(), MapView)[0]
@@ -130,7 +130,7 @@ func test_esc_and_right_click_cancel_a_selection() -> void:
 
 
 func test_redraw_button_only_enabled_when_can_redraw() -> void:
-	ui.click(ui.select_tiles()[0])
+	assert_true(ui.press(ui.button("Start run")))
 	assert_true(await ui.wait_screen("MAP"))
 	# Rook boxed in by its own pieces, a hand of rooks only: nothing playable.
 	assert_true(await ui.show_crafted_match(
@@ -177,7 +177,7 @@ func test_redraw_button_only_enabled_when_can_redraw() -> void:
 
 
 func test_card_first_and_piece_first_play_the_expected_card() -> void:
-	ui.click(ui.select_tiles()[0])
+	assert_true(ui.press(ui.button("Start run")))
 	assert_true(await ui.wait_screen("MAP"))
 	assert_true(await ui.show_crafted_match(
 		[["king", 2, 0], ["pawn", 1, 1], ["knight", 4, 0]],

@@ -254,21 +254,47 @@ func test_beating_the_boss_unlocks_fire() -> void:
 	assert_eq(session.wins, 5)
 	assert_eq(session.points, 5 * 2 + 4)
 	var unlock := session.unlock_result()
-	assert_eq(unlock, {"kind": "piece_set", "id": "fire", "is_new": true, "text": unlock["text"]})
+	assert_eq(unlock, {"kind": "piece_set", "id": "fire", "is_new": true, "set_is_new": true,
+		"piece_pool_options": [{"id": "pawn_horde", "name": "Pawn Horde", "is_new": true}],
+		"text": "New piece set unlocked: Fire\nNew piece pool unlocked: Pawn Horde"})
 	assert_eq(session.summary()["result"], "won")
 	assert_eq(session.summary()["floors_cleared"], 7)
-	assert_true(MetaStore.new(dir + "meta.json").is_piece_set_unlocked("fire"), "persists to the next run")
+	var meta := MetaStore.new(dir + "meta.json")
+	assert_true(meta.is_piece_set_unlocked("fire"), "persists to the next run")
+	assert_true(meta.is_piece_pool_option_unlocked("pawn_horde"), "persists to the next run")
+	var saved: Dictionary = Helper.read_json(dir + "meta.json")
+	assert_true(saved["unlocked_piece_sets"].has("fire"))
+	assert_true(saved["unlocked_piece_pool_options"].has("pawn_horde"))
 	var next_run := Helper.new_session(dir, 99)
-	assert_true(next_run.choose_piece_set("fire")["ok"])
+	assert_true(next_run.choose_piece_set("fire", "pawn_horde")["ok"])
+	assert_eq(next_run.piece_pool_option, "pawn_horde")
+	assert_eq(next_run.piece_set, "fire")
 
 
 func test_beating_the_boss_again_is_not_a_new_unlock() -> void:
+	var meta := MetaStore.new(dir + "meta.json")
+	meta.unlock_piece_set("fire")
+	meta.unlock_piece_pool_option("pawn_horde")
+	var session := Helper.started_session(dir)
+	_play_to_boss(session)
+	Helper.play_node(session, "BOSS", 0)
+	var unlock := session.unlock_result()
+	assert_false(unlock["is_new"])
+	assert_false(unlock["set_is_new"])
+	assert_eq(unlock["id"], "fire")
+	assert_eq(unlock["piece_pool_options"], [{"id": "pawn_horde", "name": "Pawn Horde", "is_new": false}])
+	assert_eq(unlock["text"], "Fire pieces were already unlocked.\nPawn Horde was already unlocked.")
+
+
+func test_beating_the_boss_with_only_the_piece_pool_option_new() -> void:
 	MetaStore.new(dir + "meta.json").unlock_piece_set("fire")
 	var session := Helper.started_session(dir)
 	_play_to_boss(session)
 	Helper.play_node(session, "BOSS", 0)
-	assert_false(session.unlock_result()["is_new"])
-	assert_eq(session.unlock_result()["id"], "fire")
+	var unlock := session.unlock_result()
+	assert_true(unlock["is_new"], "a new piece pool counts as new")
+	assert_false(unlock["set_is_new"])
+	assert_true(unlock["piece_pool_options"][0]["is_new"])
 
 
 func test_losing_to_the_boss_ends_the_run() -> void:

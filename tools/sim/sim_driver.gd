@@ -7,6 +7,7 @@ extends RefCounted
 const MAX_RUN_STEPS := 300
 const MAX_MATCH_ACTIONS := 5000
 const FIRE_CHANCE := 0.5
+const HORDE_CHANCE := 0.5
 const ARTIFACT_CHANCE := 0.75
 const RANDOM_ROSTER_CHANCE := 0.4
 const ROSTER_PICK_CHANCE := 0.75
@@ -25,7 +26,7 @@ const PLAYER_PROFILES: Array[Dictionary] = [
 	{"depth": 2, "random_chance": 0.1},
 	{"depth": 1, "random_chance": 0.2},
 ]
-const RUN_LOG_KEYS: Array[String] = ["seed", "started_at", "finished_at", "piece_set", "artifacts", "matches", "events", "summary"]
+const RUN_LOG_KEYS: Array[String] = ["seed", "started_at", "finished_at", "piece_set", "piece_pool_option", "artifacts", "matches", "events", "summary"]
 const MATCH_LOG_KEYS: Array[String] = ["node", "floor", "opponent", "result", "reason", "scores", "deck", "roster", "pieces_used", "shields_consumed", "points_after"]
 const FAILURE_KINDS: Array[String] = ["crashes", "action_errors", "illegal_states", "softlocks", "log_errors"]
 
@@ -33,7 +34,7 @@ var root_dir: String
 var meta: MetaStore
 var failures: Array[String] = []
 var stats := {
-	"runs": 0, "runs_won": 0, "boss_reached": 0, "fire_runs": 0, "artifact_runs": 0, "artifacts_bought": 0,
+	"runs": 0, "runs_won": 0, "boss_reached": 0, "fire_runs": 0, "horde_runs": 0, "artifact_runs": 0, "artifacts_bought": 0,
 	"pools": 0, "pool_pieces": 0, "upgrades_bought": 0, "pieces_removed": 0,
 	"matches": 0, "match_rounds": 0, "match_actions": 0, "matches_by_opponent": {}, "match_reasons": {},
 	"checks": 0, "checks_without_escape": 0, "escapes": 0, "escapes_declined": 0,
@@ -43,6 +44,8 @@ var stats := {
 
 var _rng := RandomNumberGenerator.new()
 var _run_label: String = ""
+## The deck size right after choose_piece_set (D93: a Pawn Horde starts with 2 cards).
+var _starting_deck_size: int = 0
 
 
 ## Counts engine and script errors (not warnings) while a run is played.
@@ -127,7 +130,9 @@ func _play_run(session: RunSession, profile: Dictionary) -> bool:
 func _step(session: RunSession, profile: Dictionary) -> bool:
 	match session.phase:
 		RunSession.Phase.SET_SELECT:
-			return _ok(session.choose_piece_set(_pick_piece_set(session)), "choose_piece_set")
+			var started := _ok(session.choose_piece_set(_pick_piece_set(session), _pick_piece_pool_option(session)), "choose_piece_set")
+			_starting_deck_size = session.deck.size()
+			return started
 		RunSession.Phase.ARTIFACT_SELECT:
 			return _ok(session.choose_artifacts(_pick_artifacts(session)), "choose_artifacts")
 		RunSession.Phase.MAP:
@@ -158,6 +163,22 @@ func _pick_piece_set(session: RunSession) -> String:
 		stats["fire_runs"] += 1
 		return fire_id
 	unlocked.erase(fire_id)
+	return unlocked[_rng.randi_range(0, unlocked.size() - 1)]
+
+
+func _pick_piece_pool_option(session: RunSession) -> String:
+	var unlocked: Array[String] = []
+	for entry in session.available_piece_pool_options():
+		if not entry["locked"]:
+			unlocked.append(entry["id"])
+	var boss_ids: Array = GameConfig.value("piece_pool_options", "boss_unlock").filter(func(id: String) -> bool: return unlocked.has(id))
+	if not boss_ids.is_empty() and _rng.randf() < HORDE_CHANCE:
+		stats["horde_runs"] += 1
+		return boss_ids[_rng.randi_range(0, boss_ids.size() - 1)]
+	for id: String in boss_ids:
+		unlocked.erase(id)
+	if unlocked.is_empty():
+		return boss_ids[_rng.randi_range(0, boss_ids.size() - 1)]
 	return unlocked[_rng.randi_range(0, unlocked.size() - 1)]
 
 
@@ -400,7 +421,7 @@ func _count_match(opponent_id: String, result: Dictionary) -> void:
 func _run_state_error(session: RunSession) -> String:
 	if session.points < 0:
 		return "negative points"
-	if session.piece_set != "" and session.deck.size() < int(GameConfig.value("economy", "min_deck_size")):
+	if session.piece_set != "" and session.deck.size() < mini(int(GameConfig.value("economy", "min_deck_size")), _starting_deck_size):
 		return "deck below the minimum size"
 	if session.piece_set != "" and not session.collection.any(func(piece: PieceData) -> bool: return piece.type == "king"):
 		return "collection lost its king"
@@ -488,8 +509,9 @@ func summary_lines() -> Array[String]:
 			failure_count(), stats["crashes"], stats["action_errors"], stats["illegal_states"], stats["softlocks"], stats["log_errors"]],
 		"run win rate (boss beaten): %d/%d = %.1f%%" % [stats["runs_won"], stats["runs"], 100.0 * stats["runs_won"] / runs],
 		"boss reached: %d, boss beaten: %d" % [stats["boss_reached"], stats["runs_won"]],
-		"fire runs: %d, runs with artifacts: %d, shop artifacts bought: %d, unlocked at the end: sets %s, artifacts %s" % [
-			stats["fire_runs"], stats["artifact_runs"], stats["artifacts_bought"], meta.unlocked_piece_sets, meta.unlocked_artifacts],
+		"fire runs: %d, horde runs: %d, runs with artifacts: %d, shop artifacts bought: %d, unlocked at the end: sets %s, piece pools %s, artifacts %s" % [
+			stats["fire_runs"], stats["horde_runs"], stats["artifact_runs"], stats["artifacts_bought"],
+			meta.unlocked_piece_sets, meta.unlocked_piece_pool_options, meta.unlocked_artifacts],
 		"matches: %d, avg rounds %.1f, avg actions %.1f" % [stats["matches"], float(stats["match_rounds"]) / matches, float(stats["match_actions"]) / matches],
 	]
 	lines.append("deploy pools: %d, avg %.1f pieces besides the king, upgrades bought %d, pieces removed at coaching %d" % [

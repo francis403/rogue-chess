@@ -65,17 +65,23 @@ func test_match_over_and_unknown_events() -> void:
 
 
 func test_artifact_points_in_a_capture_are_named() -> void:
-	# The player's Trophy Case on its capture; Deep Vision's penalty when the
-	# opponent takes a player piece (and the opponent's own Trophy Case with it).
-	var mine := {"type": "capture", "side": 1, "piece_type": "pawn", "square": Vector2i(2, 4), "by_side": 0, "points": 2, "cause": "capture"}
+	# Both sides hold Trophy Case, so every capture gets +2 (D27); Deep Vision's
+	# penalty when the opponent takes a player piece.
+	var mine := {"type": "capture", "side": 1, "piece_type": "pawn", "square": Vector2i(2, 4), "by_side": 0, "points": 3, "cause": "capture"}
 	var artifacts := [["capture_bonus", "foresight"], ["capture_bonus"]]
-	assert_eq(EventText.bonuses(mine, artifacts), [{"id": "capture_bonus", "points": 1}] as Array[Dictionary])
-	assert_eq(EventText.describe(mine, NAMES, artifacts), "Pawn captured on c5 (+2, incl. +1 Trophy Case)")
-	var theirs := {"type": "capture", "side": 0, "piece_type": "pawn", "square": Vector2i(2, 1), "by_side": 1, "points": 3, "cause": "capture"}
-	assert_eq(EventText.describe(theirs, NAMES, artifacts), "Pawn captured on c2 (+3, incl. +1 Trophy Case, +1 Deep Vision)")
+	assert_eq(EventText.bonuses(mine, artifacts), [{"id": "capture_bonus", "points": 2}] as Array[Dictionary])
+	assert_eq(EventText.trophy_owners(mine, artifacts), [0, 1] as Array[int])
+	assert_eq(EventText.describe(mine, NAMES, artifacts), "Pawn captured on c5 (+3, incl. +2 Trophy Case)")
+	var theirs := {"type": "capture", "side": 0, "piece_type": "pawn", "square": Vector2i(2, 1), "by_side": 1, "points": 4, "cause": "capture"}
+	assert_eq(EventText.describe(theirs, NAMES, artifacts), "Pawn captured on c2 (+4, incl. +2 Trophy Case, +1 Deep Vision)")
+	# Only the victim's owner holds it: still +1 for the capturer (D27).
+	var against_owner := {"type": "capture", "side": 1, "piece_type": "pawn", "square": Vector2i(2, 4), "by_side": 0, "points": 2, "cause": "capture"}
+	assert_eq(EventText.trophy_owners(against_owner, [[], ["capture_bonus"]]), [1] as Array[int])
+	assert_eq(EventText.describe(against_owner, NAMES, [[], ["capture_bonus"]]), "Pawn captured on c5 (+2, incl. +1 Trophy Case)")
 	var burn := {"type": "burn_out", "side": 0, "piece_type": "pawn", "square": Vector2i(3, 3), "points": 2, "by_side": 1}
 	assert_eq(EventText.describe(burn, NAMES, [["foresight"], []]), "Pawn on d4 burned out (+2 to Rex, incl. +1 Deep Vision)")
-	assert_eq(EventText.describe(mine, NAMES, [["foresight"], []]), "Pawn captured on c5 (+2)", "Deep Vision costs only on the player's pieces")
+	var plain := {"type": "capture", "side": 1, "piece_type": "pawn", "square": Vector2i(2, 4), "by_side": 0, "points": 1, "cause": "capture"}
+	assert_eq(EventText.describe(plain, NAMES, [["foresight"], []]), "Pawn captured on c5 (+1)", "Deep Vision costs only on the player's pieces")
 	assert_eq(EventText.bonuses({"type": "move"}, artifacts), [] as Array[Dictionary])
 
 

@@ -42,8 +42,8 @@ func _ready() -> void:
 	_opponent_id = info["opponent"]
 	_opponent = GameConfig.data("opponents")[_opponent_id]
 	var body := Ui.frame(self, "Floor %d · match setup" % info["floor"], "Deploy your pieces",
-		"Pawns start on rank %d, other pieces on rank %d. Click a piece, then a highlighted square, or drag it. Click a placed piece to bench it." % [
-			int(GameConfig.value("match", "pawn_rank")) + 1, int(GameConfig.value("match", "piece_rank")) + 1])
+		"Pawns start on %s, other pieces on rank %d. Click a piece, then a highlighted square, or drag it. Click a placed piece to bench it." % [
+			_pawn_ranks_text(), int(GameConfig.value("match", "piece_rank")) + 1])
 	var row := Ui.hbox(24)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(row)
@@ -351,8 +351,7 @@ func _stack_row() -> RosterRow:
 		next = benched[0]
 	var row := _row(next)
 	row.is_stack = true
-	row.tooltip_text = Ui.piece_tooltip(pawns[0]) + "\nClick, drag or press Enter to take the next pawn. Pawns start on rank %d." % (
-		int(GameConfig.value("match", "pawn_rank")) + 1)
+	row.tooltip_text = Ui.piece_tooltip(pawns[0]) + "\nClick, drag or press Enter to take the next pawn. Pawns start on %s." % _pawn_ranks_text()
 	var detail := "All on the board" if benched.is_empty() else "%d of %d left to place" % [benched.size(), pawns.size()]
 	_fill_row(row, pawns[0], "%s ×%d" % [Ui.piece_name("pawn") + "s", pawns.size()], detail, str(pawns[0].deploy_cost()), benched.is_empty())
 	return row
@@ -411,8 +410,8 @@ func _on_row_key(piece: PieceData) -> void:
 		return
 	var square := _square_of(piece) if piece.type == "king" else _first_free_square(piece)
 	if square == BoardView.NO_SQUARE:
-		var rank := int(GameConfig.value("match", "pawn_rank" if piece.type == "pawn" else "piece_rank")) + 1
-		Feel.refuse(_message, _message, "No free square left on rank %d: bench a %s first" % [rank, "pawn" if piece.type == "pawn" else "piece"])
+		var ranks := _pawn_ranks_text() if piece.type == "pawn" else "rank %d" % (int(GameConfig.value("match", "piece_rank")) + 1)
+		Feel.refuse(_message, _message, "No free square left on %s: bench a %s first" % [ranks, "pawn" if piece.type == "pawn" else "piece"])
 		return
 	_selected = piece
 	Sfx.play("piece_pickup")
@@ -505,13 +504,23 @@ func _free_legal_squares(piece: PieceData) -> Array[Vector2i]:
 	return squares
 
 
-## The first free square `piece` may start on: back rank first, centre files first.
+## "rank 2" or, for a piece pool option with several pawn ranks (D91), "ranks 1-2".
+func _pawn_ranks_text() -> String:
+	return RunSession.pawn_ranks_text(Game.run.pawn_ranks())
+
+
+## The first free square `piece` may start on: ranks in RunSession's order (a Pawn
+## Horde fills rank 2, then rank 1, D91), centre files first.
 func _first_free_square(piece: PieceData) -> Vector2i:
 	var centre := (_board.board_size - 1) / 2.0
+	var rank_order: Array[int] = []
+	for square in Game.run.allowed_deploy_squares(piece):
+		if not rank_order.has(square.y):
+			rank_order.append(square.y)
 	var squares := _free_legal_squares(piece)
 	squares.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		if a.y != b.y:
-			return a.y < b.y
+			return rank_order.find(a.y) < rank_order.find(b.y)
 		if absf(a.x - centre) != absf(b.x - centre):
 			return absf(a.x - centre) < absf(b.x - centre)
 		return a.x < b.x)

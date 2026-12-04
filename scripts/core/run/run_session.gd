@@ -13,6 +13,8 @@ const FILES := "abcdef"
 var run_seed: int
 var phase: Phase = Phase.SET_SELECT
 var piece_set: String = ""
+## The run's piece pool option (D89), set when the run starts.
+var piece_pool_option: String = ""
 var artifacts: Array[String] = []
 var collection: Array[PieceData] = []
 var deck: Array[CardData] = []
@@ -69,7 +71,31 @@ func available_piece_sets() -> Array[Dictionary]:
 	return sets
 
 
-func choose_piece_set(set_id: String) -> Dictionary:
+## The playable piece pool options in config order (D90); `coming_soon` placeholders are not listed.
+## `pieces`, `pawn_ranks` and `deck_size` are what a run with the piece pool option starts with (D90, D91, D93).
+func available_piece_pool_options() -> Array[Dictionary]:
+	var piece_pool_options: Array[Dictionary] = []
+	var piece_pool_options_cfg: Dictionary = GameConfig.data("piece_pool_options")["options"]
+	for piece_pool_option_id in piece_pool_options_cfg:
+		var pieces := _piece_pool_option_pieces(piece_pool_option_id)
+		piece_pool_options.append({
+			"id": piece_pool_option_id,
+			"name": piece_pool_options_cfg[piece_pool_option_id]["name"],
+			"desc": piece_pool_options_cfg[piece_pool_option_id]["desc"],
+			"locked": not meta.is_piece_pool_option_unlocked(piece_pool_option_id),
+			"pieces": pieces,
+			"pawn_ranks": _piece_pool_option_pawn_ranks(piece_pool_option_id),
+			"deck_size": _starting_card_types(pieces).size() + 1,
+		})
+	return piece_pool_options
+
+
+func default_piece_pool_option() -> String:
+	return String(GameConfig.value("piece_pool_options", "default"))
+
+
+## Starts the run with any unlocked piece set and piece pool option (D95); piece_pool_option_id "" means default_piece_pool_option().
+func choose_piece_set(set_id: String, piece_pool_option_id: String = "") -> Dictionary:
 	var error := _phase_error(Phase.SET_SELECT)
 	if not error.is_empty():
 		return error
@@ -77,11 +103,18 @@ func choose_piece_set(set_id: String) -> Dictionary:
 		return _fail("Unknown piece set: %s" % set_id)
 	if not meta.is_piece_set_unlocked(set_id):
 		return _fail("Piece set %s is locked" % set_id)
+	if piece_pool_option_id.is_empty():
+		piece_pool_option_id = default_piece_pool_option()
+	if not GameConfig.data("piece_pool_options")["options"].has(piece_pool_option_id):
+		return _fail("Unknown piece pool: %s" % piece_pool_option_id)
+	if not meta.is_piece_pool_option_unlocked(piece_pool_option_id):
+		return _fail("Piece pool %s is locked" % piece_pool_option_id)
 	piece_set = set_id
+	piece_pool_option = piece_pool_option_id
 	points = int(GameConfig.value("economy", "starting_points"))
 	_build_starting_collection()
 	_build_starting_deck()
-	logger.start_run(run_seed, piece_set, artifacts)
+	logger.start_run(run_seed, piece_set, artifacts, piece_pool_option)
 	phase = Phase.MAP if available_artifacts().is_empty() else Phase.ARTIFACT_SELECT
 	return _ok()
 
@@ -220,11 +253,20 @@ func has_free_king() -> bool:
 	return artifacts.has("free_king")
 
 
-## The squares this piece may start on, ignoring occupancy (D71–D73): pawns on
-## `pawn_rank`, other pieces on `piece_rank`, the king on king_square() (any back-row square with the Travel Throne).
+## The ranks the piece pool option's pawns may start on, in Auto fill order (D91): the piece pool option's
+## `pawn_ranks`, else [match.json pawn_rank]. Before a run starts, the default piece pool option's.
+func pawn_ranks() -> Array[int]:
+	return _piece_pool_option_pawn_ranks(_piece_pool_option_id())
+
+
+## The squares this piece may start on, ignoring occupancy (D71–D73, D91): pawns on
+## pawn_ranks(), other pieces on `piece_rank`, the king on king_square() (any back-row square with the Travel Throne).
 func allowed_deploy_squares(piece: PieceData) -> Array[Vector2i]:
 	if piece.type == "pawn":
-		return _rank_squares(_pawn_rank())
+		var squares: Array[Vector2i] = []
+		for rank in pawn_ranks():
+			squares.append_array(_rank_squares(rank))
+		return squares
 	if piece.type != "king":
 		return _rank_squares(_piece_rank())
 	if has_free_king():
@@ -233,12 +275,19 @@ func allowed_deploy_squares(piece: PieceData) -> Array[Vector2i]:
 	return squares
 
 
+## Board-numbered text for pawn ranks (D91): "rank 2" for one rank, "ranks 1-2" (lowest-highest) for several.
+static func pawn_ranks_text(ranks: Array[int]) -> String:
+	if ranks.size() == 1:
+		return "rank %d" % (ranks[0] + 1)
+	return "ranks %d-%d" % [ranks.min() + 1, ranks.max() + 1]
+
+
 ## "" if the piece may start on the square, else the player-facing reason (D77).
 func deploy_square_error(piece: PieceData, square: Vector2i) -> String:
 	if allowed_deploy_squares(piece).has(square):
 		return ""
 	if piece.type == "pawn":
-		return "Pawns can only start on rank %d" % (_pawn_rank() + 1)
+		return "Pawns can only start on %s" % pawn_ranks_text(pawn_ranks())
 	if piece.type != "king":
 		return "Your %s can only start on rank %d" % [piece.type, _piece_rank() + 1]
 	if has_free_king():
@@ -246,33 +295,32 @@ func deploy_square_error(piece: PieceData, square: Vector2i) -> String:
 	return "Your king starts on %s. The %s (shop) lets you move it" % [_square_name(king_square()), _artifact_name("free_king")]
 
 
-## King on king_square(), up to the configured pawns (upgraded first) on the pawn rank,
-## then the most valuable pieces that fit on the piece rank (D74). Both ranks fill centre-out.
+## King on king_square(); pawns (upgraded first) on the first pawn rank up to the quota;
+## the most valuable pieces that fit on the piece rank; then the rest of the pawn quota
+## on the other pawn ranks' free squares (D74, D92). Every rank fills centre-out.
+## Extra pawns are left out: the pawn quota alone decides the pawn wall.
 func default_roster() -> Array[Dictionary]:
 	var roster: Array[Dictionary] = []
 	var king := _find_king()
 	if king == null:
 		return roster
 	roster.append({"piece": king, "square": king_square()})
-	var budget := deploy_budget()
-	var pawn_squares := _auto_squares(_pawn_rank())
-	# Never more than the quota, so the pawn rank can't run out of squares either.
-	pawn_squares.resize(mini(pawn_squares.size(), int(GameConfig.data("economy")["default_roster"]["pawns"])))
+	var ranks := pawn_ranks()
+	var quota := _auto_pawn_quota()
 	var pool := deploy_pool()
 	var pawns := pool.filter(func(p: PieceData) -> bool: return p.type == "pawn" and p.upgrade != "")
 	pawns.append_array(pool.filter(func(p: PieceData) -> bool: return p.type == "pawn" and p.upgrade == ""))
-	for piece: PieceData in pawns:
-		if not pawn_squares.is_empty() and piece.deploy_cost() <= budget:
-			roster.append({"piece": piece, "square": pawn_squares.pop_front()})
-			budget -= piece.deploy_cost()
-	# Extra pawns are left out: the pawn quota alone decides the pawn wall (D74).
-	var piece_squares := _auto_squares(_piece_rank())
+	var pawn_squares := _free_auto_squares(ranks[0], roster)
+	pawn_squares.resize(mini(pawn_squares.size(), quota))
+	quota -= _auto_fill(roster, pawns, pawn_squares)
 	var others := pool.filter(func(p: PieceData) -> bool: return p.type != "king" and p.type != "pawn")
 	others.sort_custom(_is_better_pick)
-	for piece: PieceData in others:
-		if not piece_squares.is_empty() and piece.deploy_cost() <= budget:
-			roster.append({"piece": piece, "square": piece_squares.pop_front()})
-			budget -= piece.deploy_cost()
+	_auto_fill(roster, others, _free_auto_squares(_piece_rank(), roster))
+	var extra_squares: Array[Vector2i] = []
+	for rank in ranks.slice(1):
+		extra_squares.append_array(_free_auto_squares(rank, roster))
+	extra_squares.resize(mini(extra_squares.size(), quota))
+	_auto_fill(roster, pawns.filter(func(p: PieceData) -> bool: return not _roster_has(roster, p)), extra_squares)
 	return roster
 
 
@@ -357,8 +405,7 @@ func finish_match(result: Dictionary) -> Dictionary:
 		_end_run("lost")
 		return _ok()
 	if map.node(current_node)["type"] == "boss":
-		var set_id: String = GameConfig.value("piece_sets", "boss_unlock")
-		_unlock = _piece_set_unlock(set_id, meta.unlock_piece_set(set_id))
+		_unlock = _boss_unlock()
 		_end_run("won")
 		return _ok()
 	_reward_offers.clear()
@@ -592,6 +639,7 @@ func leave_coaching() -> Dictionary:
 
 
 ## {"kind": "artifact"|"piece_set"|"", "id", "is_new", "text"}; empty until the run ends.
+## A boss win adds "set_is_new" and "piece_pool_options": [{"id", "name", "is_new"}] (D94).
 func unlock_result() -> Dictionary:
 	return _unlock.duplicate()
 
@@ -615,6 +663,7 @@ func summary() -> Dictionary:
 		"wins": wins,
 		"points": points,
 		"piece_set": piece_set,
+		"piece_pool_option": piece_pool_option,
 		"artifacts": artifacts.duplicate(),
 		"visited": visited.duplicate(),
 		"deck": deck_list,
@@ -624,21 +673,53 @@ func summary() -> Dictionary:
 	}
 
 
+## The piece pool option's `collection`, else economy.json starting_collection (D90).
 func _build_starting_collection() -> void:
 	collection.clear()
-	for piece_type in GameConfig.value("economy", "starting_collection"):
+	for piece_type in _piece_pool_option_pieces(_piece_pool_option_id()):
 		collection.append(PieceData.new(piece_type, piece_set))
 
 
 func _build_starting_deck() -> void:
 	deck.clear()
 	var types: Array[String] = []
-	for piece in collection:
-		if piece.type != "king" and not types.has(piece.type):
-			types.append(piece.type)
-	for card_type in types:
+	types.assign(collection.map(func(piece: PieceData) -> String: return piece.type))
+	for card_type in _starting_card_types(types):
 		deck.append(CardData.new(card_type))
 	deck.append(CardData.new("move"))
+
+
+## The piece types a piece pool option starts with (D90): its `collection`, else economy.json `starting_collection`.
+func _piece_pool_option_pieces(piece_pool_option_id: String) -> Array[String]:
+	var pieces: Array[String] = []
+	pieces.assign(_piece_pool_option_config(piece_pool_option_id).get("collection", GameConfig.value("economy", "starting_collection")))
+	return pieces
+
+
+## D91: the piece pool option's `pawn_ranks`, else [match.json pawn_rank].
+func _piece_pool_option_pawn_ranks(piece_pool_option_id: String) -> Array[int]:
+	var ranks: Array[int] = []
+	ranks.assign(_piece_pool_option_config(piece_pool_option_id).get("pawn_ranks", [_pawn_rank()]).map(func(rank: Variant) -> int: return int(rank)))
+	return ranks
+
+
+## D93: one card per non-king piece type, in collection order (Move is added on top).
+func _starting_card_types(pieces: Array[String]) -> Array[String]:
+	var types: Array[String] = []
+	for piece_type in pieces:
+		if piece_type != "king" and not types.has(piece_type):
+			types.append(piece_type)
+	return types
+
+
+## The run's piece pool option, or the default piece pool option before a run starts.
+func _piece_pool_option_id() -> String:
+	return piece_pool_option if not piece_pool_option.is_empty() else default_piece_pool_option()
+
+
+## An piece pool option's config entry in piece_pool_options.json; "" means the run's piece pool option (default before a run starts).
+func _piece_pool_option_config(piece_pool_option_id: String = "") -> Dictionary:
+	return GameConfig.data("piece_pool_options")["options"][piece_pool_option_id if not piece_pool_option_id.is_empty() else _piece_pool_option_id()]
 
 
 func _deploy_squares() -> Array[Vector2i]:
@@ -663,6 +744,38 @@ func _auto_squares(rank: int) -> Array[Vector2i]:
 	squares.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return absf(a.x - centre) < absf(b.x - centre) or (absf(a.x - centre) == absf(b.x - centre) and a.x < b.x))
 	return squares
+
+
+## Places the pieces in order on the squares in order while the deploy budget allows; returns how many were placed.
+func _auto_fill(roster: Array[Dictionary], pieces: Array, squares: Array[Vector2i]) -> int:
+	var budget := deploy_budget()
+	for entry in roster:
+		budget -= entry["piece"].deploy_cost()
+	var placed := 0
+	for piece: PieceData in pieces:
+		if not squares.is_empty() and piece.deploy_cost() <= budget:
+			roster.append({"piece": piece, "square": squares.pop_front()})
+			budget -= piece.deploy_cost()
+			placed += 1
+	return placed
+
+
+## _auto_squares(rank) without the squares the roster already uses.
+func _free_auto_squares(rank: int, roster: Array[Dictionary]) -> Array[Vector2i]:
+	var squares := _auto_squares(rank)
+	for entry in roster:
+		squares.erase(entry["square"])
+	return squares
+
+
+## True if `piece` (this exact instance) already has a square in `roster`.
+func _roster_has(roster: Array[Dictionary], piece: PieceData) -> bool:
+	return roster.any(func(entry: Dictionary) -> bool: return entry["piece"] == piece)
+
+
+## Auto's pawn quota (D92): the piece pool option's `auto_pawns`, else economy.json default_roster.pawns.
+func _auto_pawn_quota() -> int:
+	return int(_piece_pool_option_config().get("auto_pawns", GameConfig.data("economy")["default_roster"]["pawns"]))
 
 
 func _deploy_rows() -> int:
@@ -817,10 +930,22 @@ func _artifact_unlock(artifact_id: String) -> Dictionary:
 	return {"kind": "artifact", "id": artifact_id, "is_new": true, "text": "New artifact unlocked: %s" % _artifact_name(artifact_id)}
 
 
-func _piece_set_unlock(set_id: String, is_new: bool) -> Dictionary:
+## D94: a boss win unlocks piece_sets.json boss_unlock and every piece_pool_options.json boss_unlock id.
+func _boss_unlock() -> Dictionary:
+	var set_id: String = GameConfig.value("piece_sets", "boss_unlock")
+	var set_is_new := meta.unlock_piece_set(set_id)
 	var set_name: String = GameConfig.data("piece_sets")["sets"][set_id]["name"]
-	var text := "New piece set unlocked: %s" % set_name if is_new else "%s pieces were already unlocked." % set_name
-	return {"kind": "piece_set", "id": set_id, "is_new": is_new, "text": text}
+	var lines: Array[String] = ["New piece set unlocked: %s" % set_name if set_is_new else "%s pieces were already unlocked." % set_name]
+	var unlocked_piece_pool_options: Array[Dictionary] = []
+	var is_new := set_is_new
+	for piece_pool_option_id in GameConfig.value("piece_pool_options", "boss_unlock"):
+		var piece_pool_option_is_new := meta.unlock_piece_pool_option(piece_pool_option_id)
+		var piece_pool_option_name: String = GameConfig.data("piece_pool_options")["options"][piece_pool_option_id]["name"]
+		unlocked_piece_pool_options.append({"id": piece_pool_option_id, "name": piece_pool_option_name, "is_new": piece_pool_option_is_new})
+		lines.append("New piece pool unlocked: %s" % piece_pool_option_name if piece_pool_option_is_new else "%s was already unlocked." % piece_pool_option_name)
+		is_new = is_new or piece_pool_option_is_new
+	return {"kind": "piece_set", "id": set_id, "is_new": is_new, "set_is_new": set_is_new,
+		"piece_pool_options": unlocked_piece_pool_options, "text": "\n".join(lines)}
 
 
 func _generate_shop() -> void:

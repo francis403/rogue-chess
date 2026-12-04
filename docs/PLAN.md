@@ -1,3 +1,47 @@
+# Feature plan — Piece Pool MVP start screen + Pawn Horde, 2026-12-04
+
+Source: Miro board "Piece Pool MVP" (inlined in the brief). Spec: [specs/piece-type-select.md](specs/piece-type-select.md). Decisions D89–D99 in [DECISIONS.md](DECISIONS.md).
+
+## Conventions and related code (explored once)
+- Godot 4.7, GDScript, tabs, typed vars, `##` doc comments citing decision numbers. Pure logic in `scripts/core/` (RefCounted, no nodes); UI in `scripts/ui/` + `scenes/`. Every number in `config/*.json`, read with `GameConfig.data(name)` / `GameConfig.value(name, key)` (any `config/<name>.json` loads by name; tests edit the cache and restore it in `after_each`).
+- `RunSession` is the one source of rules for UI and sim. Actions return `_ok()` / `_fail(msg)`, check `_phase_error()`, log via `logger`. Phase `SET_SELECT` → `choose_piece_set(set_id)` builds `collection` (`economy.json: starting_collection`) and the card `deck` (one card per non-king type + Move), calls `logger.start_run`, goes to ARTIFACT_SELECT or MAP. `choose_piece_set("standard")` is called by ~30 tests and the screenshot tool, so it keeps working unchanged (new optional `piece_pool_option_id`).
+- Placement rules: `allowed_deploy_squares()` / `deploy_square_error()` / `default_roster()` (D71–D77) use `match.json: pawn_rank`/`piece_rank`/`king_square`. The roster screen (`roster_screen.gd`) hard-codes `pawn_rank` in three texts; the sim's random roster uses `allowed_deploy_squares`.
+- Unlocks: `MetaStore` (`unlocked_piece_sets`, `unlocked_artifacts`, `meta.json`, unknown ids dropped on load). Boss win → `piece_sets.json: boss_unlock` ("fire") in `finish_match`; `unlock_result()` is shown by `run_end_screen.gd` (`kind`, `id`, `is_new`, `text`). Title screen shows unlock progress.
+- Start screen today: `set_select_screen.gd` (2 `SelectTile`s, click = start, 1–9 keys), `SelectTile` widget (selected / locked / focus states), `A11y.focus_all` / `focus_first` / `number_key`, `Feel.refuse`, `Ui.frame/centre_block/actions/button`. Integration tests reach it via `ui.select_tiles()` (`test_ui_full_run`, `test_ui_unlocks_and_loss`).
+- Sim: `tools/sim/sim_driver.gd` `_pick_piece_set`, invariant "deck ≥ min_deck_size" (must allow a smaller starting deck), `RUN_LOG_KEYS`.
+- Baseline (2026-12-04, before any change): GUT 530/533 — 3 **pre-existing** Trophy Case failures (`test_artifacts.gd` ×2, `test_fire.gd` ×1; out of scope, untouched). 100-run sim seed 1: PASS, 0 failures, 18 boss wins (Fire unlocked early, so Horde will be exercised).
+
+## Tasks
+| # | Task | Owner | Depends on | Owned files |
+|---|------|-------|------------|-------------|
+| U1 | Core: `config/piece_pool_options.json`, `ux.json: start_select`, RunSession piece pool option API (T1–T6, T8), MetaStore piece pool options, RunLogger `piece_pool_option`, unit tests, API.md | Core implementer | – | `config/piece_pool_options.json`, `config/ux.json`, `scripts/core/run/run_session.gd`, `scripts/core/meta/meta_store.gd`, `scripts/core/meta/run_logger.gd`, `tests/unit/run/test_piece_pool_options.gd` (new), `tests/unit/run/test_meta_store.gd`, `tests/unit/run/test_run_session_flow.gd`, `tests/unit/run/test_run_logger.gd`, `tests/unit/run/test_run_simulation.gd` (deck invariant only), `docs/API.md` |
+| U2 | UI: combined start screen, roster texts from `pawn_ranks()`, run-end unlock panel, title Piece pool options line, integration test, existing integration tests that use the old tiles, README controls | UI implementer | U1 | `scripts/ui/screens/set_select_screen.gd`, `scripts/ui/screens/roster_screen.gd`, `scripts/ui/screens/run_end_screen.gd`, `scripts/ui/screens/title_screen.gd`, `scripts/ui/theme/metrics.gd` (sizes only), `tests/integration/test_ui_start_select.gd` (new), `tests/integration/test_ui_full_run.gd`, `tests/integration/test_ui_unlocks_and_loss.gd`, `tools/screenshots/take_screenshots.gd` (only if broken), `README.md` |
+| U3 | Sim bot picks piece pool options; deck invariant; log keys; 100-run sim clean | Sim implementer | U1 | `tools/sim/sim_driver.gd` |
+| U4 | Independent review of the diff against B1–B8 | Reviewer | U1–U3 | none (read only) |
+| PM | Spec, plan, DECISIONS D89–D99, verification | PM | – | `docs/specs/piece-type-select.md`, `docs/PLAN.md`, `docs/DECISIONS.md` |
+
+## Acceptance criteria
+- B1. One screen shows 4 piece pool option tiles (Default, Pawn Horde, Communist, filler) and 4 piece-set tiles (Standard, Fire, 2 fillers); every locked tile says why (footer + tooltip) and refuses a pick with the reason. Mouse (click) and keyboard (Tab/arrows + Enter/Space, 1–4 / 5–8, Enter on Start run) both work. Default + Standard preselected. Start run starts the run with the chosen pair, then goes to ARTIFACT_SELECT (artifacts unlocked) or MAP. Fits 1280×720 and Large text (existing layout checks pass).
+- B2. Pawn Horde: collection = king + 11 pawns (config); deck = Pawn + Move; pawns valid on ranks 1–2 (code 0–1) with clear messages; king on c1 unless Travel Throne; non-pawns on rank 1 (code 0). Auto always passes validation (Standard/Fire, with/without Travel Throne, Deep Bench, bought non-pawns, small pools). Pool size 8, budget 12 unchanged.
+- B3. Boss win unlocks Fire and Pawn Horde (trigger in config); both persist in `meta.json`; a next run can start Horde + Fire; old saves without `unlocked_piece_pool_options` load cleanly. The run-end screen shows both unlocks.
+- B4. Any unlocked piece pool option works with any unlocked set; locked / unknown / placeholder piece pool options are refused by RunSession; Communist has no rules.
+- B5. Standard + Default behaves exactly as before (collection, deck, Auto, validation, messages, pool); `choose_piece_set(id)` with one argument unchanged.
+- B6. All existing tests pass (except the 3 pre-existing Trophy Case failures, untouched); new unit + integration tests cover B1–B4. 100-run sim: exit 0, 0 failures, Horde runs > 0.
+- B7. Sim bot picks piece pool options (random among unlocked) and both sets.
+- B8. Conventions followed (typed GDScript, `##` docs citing D-numbers, `_ok/_fail`), every number in config, no unrelated edits; API.md, README controls, spec, DECISIONS in step.
+
+## Status
+Verification (2026-12-04, PM ran it): GUT 568/568 (the 3 Trophy Case failures fixed afterwards: a merge had dropped e5e9030's two-sided Trophy Case from the engine, the AI estimate and D27/D45; restored, and the match log/float split in `event_text.gd` now counts both sides); integration 90/90. 100-run sim seeds 1/2/3: exit 0, 0 failures, Horde runs 41/54/52.
+
+| # | Status |
+|---|--------|
+| U1 | done, verified by PM: GUT 554/557 (only the 3 pre-existing Trophy Case failures) |
+| U2 | done, 3 loops (loop 2: test_ui_match_input + piece pool option rules moved into RunSession; loop 3: review findings) |
+| U3 | done, 3 loops (boss-unlock ids from config, empty-list fallback) |
+| U4 | done: 1 review round, 0 blockers / 0 major; fixed 6 minors (run-end piece pool option test + fit check, locked tooltip, key-cap offset, one pawn_ranks_text, refusal fit, keyboard nav test) and nits (desc, ## docs, sim guard). Left: `BOSS_LOCK` text is fixed copy, not derived from the config trigger (was already so) |
+
+---
+
 # Feature plan — random piece pool (deck-based deployment), 2026-11-29
 
 Source: Miro board "TODO: IDEA FOR new Piece POOL" + its "Clarifications 2026-11-29" sticky. Spec: [specs/random-piece-pool.md](specs/random-piece-pool.md). Decisions D78–D87 in [DECISIONS.md](DECISIONS.md).

@@ -32,11 +32,16 @@ const SETTINGS_LABEL := 80
 const SETTINGS_SLIDER := 240
 const SETTINGS_KEY := 96
 
-## Menu content sizes: reward cards (1.3x the hand card), set tiles, artifact tiles
-## and their emblems, the run-end piece row.
+## Menu content sizes: reward cards (1.3x the hand card), the width of the old set
+## tiles (still the shop / coaching Leave buttons' measure), artifact tiles and
+## their emblems, the run-end piece row.
 const REWARD_CARD := Vector2(195, 273)
 const SET_TILE_WIDTH := 440
-const SET_TOKEN := 58
+## Start screen (D89–D96): four tiles a row fit the 1184 px between the margins
+## (4 × 280 + 3 × M); its token strips and the Start run button.
+const START_TILE_WIDTH := 280
+const START_TOKEN := 28
+const START_BUTTON_WIDTH := 220
 ## Artifact tiles are one wide row each (a list of up to ARTIFACT_LIST_MAX);
 ## past that they pair up in two columns of narrower tiles, which together fit
 ## the 1184 px between the screen margins (1280 - 2 × SCREEN_X); an odd last
