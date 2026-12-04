@@ -5,15 +5,15 @@ extends RefCounted
 ## and finish_match() consumes the result. Every action returns {"ok": bool, "error": String}.
 ## Public vars are for reading only; change state through the actions.
 
-enum Phase { SET_SELECT, ARTIFACT_SELECT, MAP, MATCH_SETUP, MATCH, REWARD, SHOP, COACHING, RUN_END }
+enum Phase { POOL_SELECT, SET_SELECT, ARTIFACT_SELECT, MAP, MATCH_SETUP, MATCH, REWARD, SHOP, COACHING, RUN_END }
 
 const PLAYER := 0
 const FILES := "abcdef"
 
 var run_seed: int
-var phase: Phase = Phase.SET_SELECT
+var phase: Phase = Phase.POOL_SELECT
 var piece_set: String = ""
-## The run's piece pool option (D89), set when the run starts.
+## The run's piece pool option (D89), set in step 1 (D100) or when the run starts.
 var piece_pool_option: String = ""
 var artifacts: Array[String] = []
 var collection: Array[PieceData] = []
@@ -94,21 +94,45 @@ func default_piece_pool_option() -> String:
 	return String(GameConfig.value("piece_pool_options", "default"))
 
 
-## Starts the run with any unlocked piece set and piece pool option (D95); piece_pool_option_id "" means default_piece_pool_option().
-func choose_piece_set(set_id: String, piece_pool_option_id: String = "") -> Dictionary:
+## Step 1 of a new run (D100): picks the piece pool option, then the run asks for the piece set.
+func choose_piece_pool_option(piece_pool_option_id: String) -> Dictionary:
+	var error := _phase_error(Phase.POOL_SELECT)
+	if not error.is_empty():
+		return error
+	error = _piece_pool_option_error(piece_pool_option_id)
+	if not error.is_empty():
+		return error
+	piece_pool_option = piece_pool_option_id
+	phase = Phase.SET_SELECT
+	return _ok()
+
+
+## Step 2's Back (D100): returns to the piece pool choice, which stays picked.
+func back_to_piece_pool_select() -> Dictionary:
 	var error := _phase_error(Phase.SET_SELECT)
 	if not error.is_empty():
 		return error
+	phase = Phase.POOL_SELECT
+	return _ok()
+
+
+## Starts the run with any unlocked piece set and piece pool option (D95). piece_pool_option_id ""
+## means the one picked in step 1, else default_piece_pool_option(). Also allowed in step 1,
+## which then picks both at once (D100: tests, tools and the sim's shortcut).
+func choose_piece_set(set_id: String, piece_pool_option_id: String = "") -> Dictionary:
+	if phase != Phase.POOL_SELECT:
+		var error := _phase_error(Phase.SET_SELECT)
+		if not error.is_empty():
+			return error
 	if not GameConfig.data("piece_sets")["sets"].has(set_id):
 		return _fail("Unknown piece set: %s" % set_id)
 	if not meta.is_piece_set_unlocked(set_id):
 		return _fail("Piece set %s is locked" % set_id)
 	if piece_pool_option_id.is_empty():
-		piece_pool_option_id = default_piece_pool_option()
-	if not GameConfig.data("piece_pool_options")["options"].has(piece_pool_option_id):
-		return _fail("Unknown piece pool: %s" % piece_pool_option_id)
-	if not meta.is_piece_pool_option_unlocked(piece_pool_option_id):
-		return _fail("Piece pool %s is locked" % piece_pool_option_id)
+		piece_pool_option_id = _piece_pool_option_id()
+	var option_error := _piece_pool_option_error(piece_pool_option_id)
+	if not option_error.is_empty():
+		return option_error
 	piece_set = set_id
 	piece_pool_option = piece_pool_option_id
 	points = int(GameConfig.value("economy", "starting_points"))
@@ -117,6 +141,15 @@ func choose_piece_set(set_id: String, piece_pool_option_id: String = "") -> Dict
 	logger.start_run(run_seed, piece_set, artifacts, piece_pool_option)
 	phase = Phase.MAP if available_artifacts().is_empty() else Phase.ARTIFACT_SELECT
 	return _ok()
+
+
+## {} if the piece pool option exists and is unlocked, else the refusal.
+func _piece_pool_option_error(piece_pool_option_id: String) -> Dictionary:
+	if not GameConfig.data("piece_pool_options")["options"].has(piece_pool_option_id):
+		return _fail("Unknown piece pool: %s" % piece_pool_option_id)
+	if not meta.is_piece_pool_option_unlocked(piece_pool_option_id):
+		return _fail("Piece pool %s is locked" % piece_pool_option_id)
+	return {}
 
 
 func available_artifacts() -> Array[Dictionary]:
@@ -717,7 +750,7 @@ func _piece_pool_option_id() -> String:
 	return piece_pool_option if not piece_pool_option.is_empty() else default_piece_pool_option()
 
 
-## An piece pool option's config entry in piece_pool_options.json; "" means the run's piece pool option (default before a run starts).
+## A piece pool option's config entry in piece_pool_options.json; "" means the run's piece pool option (default before a run starts).
 func _piece_pool_option_config(piece_pool_option_id: String = "") -> Dictionary:
 	return GameConfig.data("piece_pool_options")["options"][piece_pool_option_id if not piece_pool_option_id.is_empty() else _piece_pool_option_id()]
 

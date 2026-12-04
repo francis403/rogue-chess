@@ -18,7 +18,7 @@ Game keys are **remappable** in Settings → Controls (click a key, press the ne
 | Anywhere | **F1** settings (toggle) · **Esc** opens settings when nothing else uses it (never in a match) |
 | Run screens (HUD shown) | **D** deck · **C** collection |
 | Menus | **Tab / arrows** move focus (brass ring; dashed ivory ring on tiles) · **Enter / Space** press · **Esc** closes an overlay (settings, deck, collection, the shop's card-removal chooser) |
-| Start screen (piece pool · piece set) | **1–4** pick a piece pool · **5–8** pick a piece set · **Enter / Space** picks the focused tile · **Enter** on Start run starts (it has focus when the screen opens) |
+| New run: piece pool, then piece set | **1–4** pick a tile (the current choice has focus, so **Enter** keeps it) · **Enter / Space** picks the focused tile · **Back** on the piece set screen returns to the piece pool |
 | Artifact select | **1–9** toggle a tile |
 | Map | **← →** (or ↑ ↓) choose a next stop · **Enter** travel · **1–3** travel directly (numbers are shown on the nodes) |
 | Roster | **Enter** on a benched piece (or the king) picks it up: **arrows** move the square cursor over your deploy squares, **Enter** places, **Esc** puts it back · **Enter** on a placed piece benches it |

@@ -255,10 +255,10 @@ func test_coaching_fits_the_window_with_large_text() -> void:
 		Game.run = null
 
 
-## The start screen's two rows of four tiles, the status line and Start run fit
-## 1280x720 at both text sizes, with nothing in a tile spilling out of it (fresh
-## meta and with Pawn Horde + Fire unlocked).
-func test_start_screen_fits_the_window_with_large_text() -> void:
+## Both new-run screens (D100): four tiles, the status line and Back fit 1280x720
+## at both text sizes, with nothing in a tile spilling out of it (fresh meta and
+## with Pawn Horde + Fire unlocked).
+func test_start_screens_fit_the_window_with_large_text() -> void:
 	for is_unlocked in [false, true]:
 		if is_unlocked:
 			Game.unlocks().unlock_piece_set("fire")
@@ -266,24 +266,29 @@ func test_start_screen_fits_the_window_with_large_text() -> void:
 		for is_large in [false, true]:
 			Settings.set_value("large_text", is_large)
 			Game.new_run(11)
-			assert_true(await ui.wait_screen("SET_SELECT"))
-			await ui.frames(3)
-			var context := "unlocked %s, large text %s" % [is_unlocked, is_large]
-			ui.press_key(KEY_8)  # a filler: the longest refusal in the status line
-			await ui.frames(3)
-			assert_string_contains(ui.screen()._status.text, "locked", "the refusal is shown (%s)" % context)
-			var tiles: Array = ui.select_tiles()
-			assert_eq(tiles.size(), 8)
-			for tile: Control in tiles:
-				var rect: Rect2 = tile.get_global_rect()
-				assert_true(_window().encloses(rect), "a tile inside the window (%s)" % context)
-				assert_true(tile.get_combined_minimum_size().y <= rect.size.y + 0.5, "a tile is as tall as its content (%s)" % context)
-				for label: Label in UiDriver.find_all(tile, Label):
-					assert_true(rect.grow(0.5).encloses(label.get_global_rect()), "'%s' inside its tile (%s)" % [label.text, context])
-			assert_true(tiles[0].get_global_rect().end.y < tiles[4].get_global_rect().position.y, "the rows don't overlap (%s)" % context)
-			var start: Button = ui.button("Start run")
-			assert_true(_window().encloses(start.get_global_rect()), "Start run inside the window (%s)" % context)
-			assert_true(tiles[4].get_global_rect().end.y <= ui.screen()._status.get_global_rect().position.y + 0.5, "the status line under the tiles (%s)" % context)
+			for step in ["POOL_SELECT", "SET_SELECT"]:
+				assert_true(await ui.wait_screen(step))
+				await ui.frames(3)
+				var context := "%s, unlocked %s, large text %s" % [step, is_unlocked, is_large]
+				ui.press_key(KEY_4)  # a filler: the longest refusal in the status line
+				await ui.frames(3)
+				assert_string_contains(ui.screen()._status.text, "locked", "the refusal is shown (%s)" % context)
+				var tiles: Array = ui.select_tiles()
+				assert_eq(tiles.size(), 4)
+				for tile: Control in tiles:
+					var rect: Rect2 = tile.get_global_rect()
+					assert_true(_window().encloses(rect), "a tile inside the window (%s)" % context)
+					assert_true(tile.get_combined_minimum_size().y <= rect.size.y + 0.5, "a tile is as tall as its content (%s)" % context)
+					for label: Label in UiDriver.find_all(tile, Label):
+						assert_true(rect.grow(0.5).encloses(label.get_global_rect()), "'%s' inside its tile (%s)" % [label.text, context])
+				var status: Label = ui.screen()._status
+				assert_true(tiles[0].get_global_rect().end.y <= status.get_global_rect().position.y + 0.5, "the status line under the tiles (%s)" % context)
+				assert_true(_window().encloses(status.get_global_rect()), "the status line inside the window (%s)" % context)
+				var back: Button = ui.button("Back")
+				assert_true(_window().encloses(back.get_global_rect()), "Back inside the window (%s)" % context)
+				if step == "POOL_SELECT":
+					Game.run.choose_piece_pool_option("default")
+					Game.show_phase()
 			Game.run = null
 
 

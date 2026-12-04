@@ -112,7 +112,7 @@ func test_locked_piece_pool_option_is_refused_and_nothing_changes() -> void:
 	var result := run.choose_piece_set("standard", "pawn_horde")
 	assert_false(result["ok"])
 	assert_eq(result["error"], "Piece pool pawn_horde is locked")
-	assert_eq(run.phase, Phase.SET_SELECT)
+	assert_eq(run.phase, Phase.POOL_SELECT)
 	assert_eq(run.piece_pool_option, "")
 	assert_eq(run.piece_set, "")
 	assert_eq(run.collection.size(), 0)
@@ -124,7 +124,7 @@ func test_unknown_piece_pool_option_is_refused_and_nothing_changes() -> void:
 	var result := run.choose_piece_set("standard", "communist")
 	assert_false(result["ok"])
 	assert_eq(result["error"], "Unknown piece pool: communist")
-	assert_eq(run.phase, Phase.SET_SELECT)
+	assert_eq(run.phase, Phase.POOL_SELECT)
 	assert_eq(run.piece_pool_option, "")
 	assert_eq(run.collection.size(), 0)
 
@@ -258,3 +258,51 @@ func test_default_piece_pool_option_auto_is_unchanged() -> void:
 	for entry in roster:
 		if entry["piece"].type not in ["king", "pawn"]:
 			assert_eq(entry["square"].y, 0)
+
+
+# --- Two steps (D100): piece pool option, then piece set ---------------------------
+
+func test_step_one_picks_the_piece_pool_option_then_asks_for_the_set() -> void:
+	MetaStore.new(dir + "meta.json").unlock_piece_pool_option("pawn_horde")
+	var run := Helper.new_session(dir)
+	assert_true(run.choose_piece_pool_option("pawn_horde")["ok"])
+	assert_eq(run.phase, Phase.SET_SELECT)
+	assert_eq(run.piece_pool_option, "pawn_horde")
+	assert_eq(run.collection.size(), 0, "the run starts only with the piece set")
+	assert_eq(run.pawn_ranks(), [1, 0] as Array[int], "placement already follows the pick")
+	assert_true(run.choose_piece_set("standard")["ok"], "no option given: step 1's pick")
+	assert_eq(run.piece_pool_option, "pawn_horde")
+	assert_eq(run.collection.size(), 12)
+	assert_eq(run.phase, Phase.MAP)
+
+
+func test_step_one_refuses_locked_unknown_and_placeholder_options() -> void:
+	var run := Helper.new_session(dir)
+	assert_eq(run.choose_piece_pool_option("pawn_horde")["error"], "Piece pool pawn_horde is locked")
+	assert_eq(run.choose_piece_pool_option("communist")["error"], "Unknown piece pool: communist")
+	assert_eq(run.choose_piece_pool_option("")["error"], "Unknown piece pool: ")
+	assert_eq(run.phase, Phase.POOL_SELECT)
+	assert_eq(run.piece_pool_option, "")
+
+
+func test_back_returns_to_step_one_and_keeps_the_pick() -> void:
+	MetaStore.new(dir + "meta.json").unlock_piece_pool_option("pawn_horde")
+	var run := Helper.new_session(dir)
+	run.choose_piece_pool_option("pawn_horde")
+	assert_true(run.back_to_piece_pool_select()["ok"])
+	assert_eq(run.phase, Phase.POOL_SELECT)
+	assert_eq(run.piece_pool_option, "pawn_horde", "kept, so step 1 reopens on it")
+	assert_true(run.choose_piece_pool_option("default")["ok"], "and can be changed")
+	assert_true(run.choose_piece_set("standard")["ok"])
+	assert_eq(run.collection.size(), 16)
+
+
+func test_steps_refuse_the_wrong_phase() -> void:
+	var run := Helper.new_session(dir)
+	assert_false(run.back_to_piece_pool_select()["ok"], "nothing to go back to in step 1")
+	run.choose_piece_pool_option("default")
+	assert_false(run.choose_piece_pool_option("default")["ok"], "step 1 is over")
+	run.choose_piece_set("standard")
+	assert_false(run.back_to_piece_pool_select()["ok"], "the run has started")
+	assert_false(run.choose_piece_pool_option("default")["ok"])
+	assert_eq(run.phase, Phase.MAP)

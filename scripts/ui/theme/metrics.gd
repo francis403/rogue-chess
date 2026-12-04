@@ -37,11 +37,10 @@ const SETTINGS_KEY := 96
 ## their emblems, the run-end piece row.
 const REWARD_CARD := Vector2(195, 273)
 const SET_TILE_WIDTH := 440
-## Start screen (D89–D96): four tiles a row fit the 1184 px between the margins
-## (4 × 280 + 3 × M); its token strips and the Start run button.
+## Start screens (D96, D100): four tiles a row fit the 1184 px between the margins
+## (4 × 280 + 3 × M); their token strips.
 const START_TILE_WIDTH := 280
 const START_TOKEN := 28
-const START_BUTTON_WIDTH := 220
 ## Artifact tiles are one wide row each (a list of up to ARTIFACT_LIST_MAX);
 ## past that they pair up in two columns of narrower tiles, which together fit
 ## the 1184 px between the screen margins (1280 - 2 × SCREEN_X); an odd last

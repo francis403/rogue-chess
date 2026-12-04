@@ -7,6 +7,7 @@ extends Control
 ## Preloaded once (a bad path fails at parse time, not on the screen change).
 const SCREENS := {
 	"TITLE": preload("res://scenes/screens/title_screen.tscn"),
+	"POOL_SELECT": preload("res://scenes/screens/piece_pool_select_screen.tscn"),
 	"SET_SELECT": preload("res://scenes/screens/set_select_screen.tscn"),
 	"ARTIFACT_SELECT": preload("res://scenes/screens/artifact_select_screen.tscn"),
 	"MAP": preload("res://scenes/screens/map_screen.tscn"),

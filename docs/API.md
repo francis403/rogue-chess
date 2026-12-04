@@ -143,7 +143,7 @@ var next_run := RunSession.new(new_seed, meta, logger)   # one RunSession per ru
 ### Phases (`RunSession.Phase`)
 
 ```
-SET_SELECT -> ARTIFACT_SELECT (skipped when no artifact is unlocked, D40) -> MAP
+POOL_SELECT -> SET_SELECT (back_to_piece_pool_select() returns, D100) -> ARTIFACT_SELECT (skipped when no artifact is unlocked, D40) -> MAP
 MAP -> choose_node(): match/boss node -> MATCH_SETUP -> MATCH -> REWARD -> MAP
 					  shop node       -> SHOP     -> MAP
 					  coaching node   -> COACHING -> MAP
@@ -185,7 +185,9 @@ Starting collection = the piece pool option's `piece_pool_options.json: collecti
 | `available_piece_sets()` | `[{id, name, desc, locked: bool}]` (all sets, Fire locked until unlocked) | any |
 | `available_piece_pool_options()` | `[{id, name, desc, locked: bool, pieces: Array[String], pawn_ranks: Array[int], deck_size: int}]` playable piece pool options in config order (not `coming_soon`). `pieces`: the starting collection's piece types in config order (D90); `pawn_ranks`: as `pawn_ranks()` for that piece pool option (D91); `deck_size`: the starting card deck's size (one card per non-king type + Move, D93). The same helpers build the real run | any |
 | `default_piece_pool_option()` | String, `piece_pool_options.json: default` ("default") | any |
-| `choose_piece_set(id, piece_pool_option_id = "")` | result; `""` = `default_piece_pool_option()`. Refused (nothing changes): unknown/locked set, "Unknown piece pool option: <id>", "Piece pool option <id> is locked". Sets `piece_pool_option`, builds collection + deck, starts the run log (D95) | SET_SELECT |
+| `choose_piece_pool_option(id)` | result; step 1 (D100): sets `piece_pool_option`, goes to SET_SELECT. Refused (nothing changes): "Unknown piece pool: <id>", "Piece pool <id> is locked" | POOL_SELECT |
+| `back_to_piece_pool_select()` | result; step 2's Back: returns to POOL_SELECT, `piece_pool_option` kept | SET_SELECT |
+| `choose_piece_set(id, piece_pool_option_id = "")` | result; `""` = step 1's pick, else `default_piece_pool_option()`. Refused (nothing changes): unknown/locked set, unknown/locked piece pool option. Sets `piece_pool_option`, builds collection + deck, starts the run log (D95). In POOL_SELECT it picks both at once (tests, tools) | POOL_SELECT, SET_SELECT |
 | `available_artifacts()` | `[{id, name, desc}]` unlocked ones | any |
 | `max_starting_artifacts()` | int (2) | any |
 | `choose_artifacts(ids: Array)` | result; 0..max distinct unlocked ids | ARTIFACT_SELECT |

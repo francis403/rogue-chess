@@ -1,6 +1,6 @@
 # Feature plan — Piece Pool MVP start screen + Pawn Horde, 2026-12-04
 
-Source: Miro board "Piece Pool MVP" (inlined in the brief). Spec: [specs/piece-type-select.md](specs/piece-type-select.md). Decisions D89–D99 in [DECISIONS.md](DECISIONS.md).
+Source: Miro board "Piece Pool MVP" (inlined in the brief). Spec: [specs/piece-type-select.md](specs/piece-type-select.md). Decisions D89–D100 in [DECISIONS.md](DECISIONS.md).
 
 ## Conventions and related code (explored once)
 - Godot 4.7, GDScript, tabs, typed vars, `##` doc comments citing decision numbers. Pure logic in `scripts/core/` (RefCounted, no nodes); UI in `scripts/ui/` + `scenes/`. Every number in `config/*.json`, read with `GameConfig.data(name)` / `GameConfig.value(name, key)` (any `config/<name>.json` loads by name; tests edit the cache and restore it in `after_each`).
@@ -38,6 +38,7 @@ Verification (2026-12-04, PM ran it): GUT 568/568 (the 3 Trophy Case failures fi
 | U1 | done, verified by PM: GUT 554/557 (only the 3 pre-existing Trophy Case failures) |
 | U2 | done, 3 loops (loop 2: test_ui_match_input + piece pool option rules moved into RunSession; loop 3: review findings) |
 | U3 | done, 3 loops (boss-unlock ids from config, empty-list fallback) |
+| U5 | done (follow-up): the start split into two screens, piece pool then piece set (D100); GUT 573/573, sim seeds 1–3 clean |
 | U4 | done: 1 review round, 0 blockers / 0 major; fixed 6 minors (run-end piece pool option test + fit check, locked tooltip, key-cap offset, one pawn_ranks_text, refusal fit, keyboard nav test) and nits (desc, ## docs, sim guard). Left: `BOSS_LOCK` text is fixed copy, not derived from the config trigger (was already so) |
 
 ---

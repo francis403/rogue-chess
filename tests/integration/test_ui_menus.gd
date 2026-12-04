@@ -80,7 +80,7 @@ func test_leave_run_mid_match_asks_first_then_returns_to_the_title() -> void:
 	assert_true(ui.overlays().is_empty(), "the panel closed")
 	await ui.frames(10)  # the freed match must not resume anything
 	assert_true(ui.press(ui.button("New Game")), "a new run can start")
-	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_true(await ui.wait_screen("POOL_SELECT"))
 
 
 func test_hud_points_change_is_heard() -> void:

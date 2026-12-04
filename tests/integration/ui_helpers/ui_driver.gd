@@ -235,6 +235,18 @@ func select_tiles() -> Array:
 	return find_all(screen(), SelectTile)
 
 
+## Both new-run steps by clicking tiles (D100): the piece pool tile, then the
+## piece set tile. True once the run has left both steps.
+func pick_start(pool_tile: int = 0, set_tile: int = 0) -> bool:
+	if not await wait_screen("POOL_SELECT"):
+		return false
+	click(select_tiles()[pool_tile])
+	if not await wait_screen("SET_SELECT"):
+		return false
+	click(select_tiles()[set_tile])
+	return await until(func() -> bool: return not Game.run.phase_name() in ["POOL_SELECT", "SET_SELECT"])
+
+
 func click_map_node(node_id: String) -> bool:
 	var map_view: MapView = find_all(screen(), MapView)[0]
 	if not map_view.available.has(node_id):

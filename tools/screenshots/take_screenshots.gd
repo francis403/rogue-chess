@@ -144,6 +144,9 @@ func _show_run_end(shot_name: String) -> void:
 func _first_run() -> void:
 	await _shot("title")
 	Game.new_run(11)
+	await _shot("pool_select")
+	Game.run.choose_piece_pool_option("default")
+	Game.show_phase()
 	await _shot("set_select")
 	Game.run.choose_piece_set("standard")
 	Game.show_phase()
@@ -200,6 +203,9 @@ func _first_run() -> void:
 
 func _second_run() -> void:
 	Game.new_run(22)
+	await _shot("pool_select_horde_unlocked")
+	Game.run.choose_piece_pool_option("default")
+	Game.show_phase()
 	await _shot("set_select_fire_unlocked")
 	Game.run.choose_piece_set("fire")
 	_go("M1")
@@ -395,6 +401,9 @@ func _subset_run() -> void:
 ## cursor (after the older shots, so their numbers stay put).
 func _subset_menus() -> void:
 	Game.new_run(11)
+	await _shot("pool_select")
+	Game.run.choose_piece_pool_option("default")
+	Game.show_phase()
 	await _shot("set_select")
 	Game.run.choose_piece_set("standard")
 	_skip_artifacts()

@@ -21,10 +21,10 @@ func _count_types(items: Array) -> Dictionary:
 	return counts
 
 
-func test_starts_in_set_select_with_fire_locked() -> void:
+func test_starts_in_pool_select_with_fire_locked() -> void:
 	var session := Helper.new_session(dir)
-	assert_eq(session.phase, Phase.SET_SELECT)
-	assert_eq(session.phase_name(), "SET_SELECT")
+	assert_eq(session.phase, Phase.POOL_SELECT)
+	assert_eq(session.phase_name(), "POOL_SELECT")
 	var sets := session.available_piece_sets()
 	assert_eq(sets.size(), 2)
 	for entry in sets:
@@ -35,7 +35,7 @@ func test_locked_or_unknown_piece_set_is_refused() -> void:
 	var session := Helper.new_session(dir)
 	assert_false(session.choose_piece_set("fire")["ok"])
 	assert_false(session.choose_piece_set("water")["ok"])
-	assert_eq(session.phase, Phase.SET_SELECT)
+	assert_eq(session.phase, Phase.POOL_SELECT)
 
 
 func test_starting_collection_and_deck() -> void:
@@ -314,11 +314,12 @@ func test_actions_in_the_wrong_phase_are_refused() -> void:
 		session.take_reward(0), session.skip_reward(), session.buy_card(0), session.buy_piece(0),
 		session.remove_card(1), session.leave_shop(), session.accept_coaching(0),
 		session.decline_coaching(0), session.leave_coaching(), session.choose_artifacts([]),
+		session.back_to_piece_pool_select(),
 	]
 	for refusal in refusals:
 		assert_false(refusal["ok"])
 		assert_ne(refusal["error"], "")
-	assert_eq(session.phase, Phase.SET_SELECT)
+	assert_eq(session.phase, Phase.POOL_SELECT)
 	assert_eq(session.shop_offers(), {})
 	assert_eq(session.coaching_offers(), [] as Array[Dictionary])
 

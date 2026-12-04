@@ -1,16 +1,15 @@
 # Piece Type Select (Piece Pool MVP start screen) and Pawn Horde
 
-Source: Miro board "Piece Pool MVP" (inlined in the brief, 2026-12-04). Decisions D89–D99.
+Source: Miro board "Piece Pool MVP" (inlined in the brief, 2026-12-04). Decisions D89–D100.
 
 ## Goal
-A new run starts on one screen that looks like picking from two rows of card decks: the top row picks the **piece pool option** (the piece type: which pieces you start with), the bottom row picks the **piece set** (the deck modification: Standard, Fire). Then the run continues as today: artifacts (if any are unlocked) → map → match node → random pool (D78–D87) → place pieces → match. **Pawn Horde** is a second playable piece pool option: the king and 11 pawns.
+A new run starts on two screens that look like picking from a row of card decks (D100): step 1 picks the **piece pool option** (the piece type: which pieces you start with), step 2 picks the **piece set** (the deck modification: Standard, Fire). Then the run continues as today: artifacts (if any are unlocked) → map → match node → random pool (D78–D87) → place pieces → match. **Pawn Horde** is a second playable piece pool option: the king and 11 pawns.
 
 Naming (D89): the top row is a **piece pool option** (`piece_pool_option` in code and config, "Piece pool" on screen; it decides the collection every match pool is drawn from) and the bottom row **piece set** (the existing `piece_set` ids stay). "Deck" already means the card deck in this game, so the UI never calls the bottom row a deck.
 
 ## Flow
-1. New Game opens the start screen (phase `SET_SELECT`, screen `set_select_screen`). Default and Standard are preselected.
-2. The player picks one unlocked piece pool option tile and one unlocked piece set tile (any combination, D95). Locked tiles refuse with their reason.
-3. **Start run** starts the run with the chosen pair: artifact select if any artifact is unlocked, else the map (unchanged, D40).
+1. New Game opens step 1 (phase `POOL_SELECT`, `piece_pool_select_screen`), Default preselected and focused. Picking an unlocked piece pool option moves on; a locked tile refuses with its reason.
+2. Step 2 (phase `SET_SELECT`, `set_select_screen`), Standard preselected and focused. Picking an unlocked piece set starts the run with both choices (any combination, D95): artifact select (step 3) if any artifact is unlocked, else the map (D40). Back returns to step 1 with its choice kept.
 4. Beating the boss unlocks Fire and Pawn Horde for later runs (D94).
 
 ## Rules
@@ -37,11 +36,11 @@ Naming (D89): the top row is a **piece pool option** (`piece_pool_option` in cod
   - `summary()["piece_pool_option"]`.
 - **MetaStore**: `unlocked_piece_pool_options: Array[String]`, `is_piece_pool_option_unlocked(id)`, `unlock_piece_pool_option(id) -> bool` (true if newly unlocked; unknown or already unlocked → false; saves). Defaults from `piece_pool_options.json: default_unlocked`; load merges known ids from `"unlocked_piece_pool_options"`; save writes it.
 - **RunLogger**: `start_run(run_seed, piece_set, artifacts, piece_pool_option)`; the run file gets `"piece_pool_option"`.
-- **Start screen** (`scripts/ui/screens/set_select_screen.gd`, replaces step 1): eyebrow "New run · step 1", title "Choose your piece pool and piece set". Two labelled rows ("PIECE POOL", "PIECE SET"), each `tiles_per_row` card-like `SelectTile`s (name, number key cap, a small token strip, 2–3 short rule lines, a footer: "Selected" / "Pick" / the lock reason). Piece pool option tiles: playable piece pool options, then `coming_soon`, then fillers. Set tiles: sets, then fillers. Locked footers: Pawn Horde and Fire "Locked · Beat the boss to unlock"; Communist "Coming soon"; fillers "Locked · More to come". Tooltips repeat the reason. Default + Standard start selected (`is_selected`). Clicking / Enter / Space on an unlocked tile selects it in its row; on a locked tile, `Feel.refuse` with the reason in the status line. Keys 1–4 pick the piece pool option slot, 5–8 the set slot (key caps show them). A primary **Start run** button (Enter when focused) calls `Game.run.choose_piece_set(set_id, piece_pool_option_id)` once (double presses ignored), then `Game.show_phase()`. "Back to title" stays. Fits 1280×720 and Large text without clipping.
+- **Start screens** (D100): `start_select_screen.gd` (`StartSelectScreen`) holds the shared row; `piece_pool_select_screen.gd` (step 1, "Choose your piece pool", Back to title) and `set_select_screen.gd` (step 2, "Choose your piece set", Back to step 1) give their tiles and RunSession action; the artifact screen becomes step 3. Each screen is one row of `tiles_per_row` card-like `SelectTile`s (name, number key cap, a small token strip, 2–3 short rule lines, a footer: "Selected" / "Pick" / the lock reason). Piece pool option tiles: playable piece pool options, then `coming_soon`, then fillers. Set tiles: sets, then fillers. Locked footers: Pawn Horde and Fire "Locked · Beat the boss to unlock"; Communist "Coming soon"; fillers "Locked · More to come". Tooltips repeat the reason. The current choice (Default or step 1's earlier pick; Standard) starts selected (`is_selected`) and focused, so Enter keeps it. Clicking / Enter / Space / keys 1–4 on an unlocked tile confirms it once (`choose_piece_pool_option` / `choose_piece_set`, double picks ignored), then `Game.show_phase()`; on a locked tile, `Feel.refuse` with the reason in the status line. Fits 1280×720 and Large text without clipping.
 - **Roster screen**: its rank texts come from `Game.run.pawn_ranks()` (subtitle, pawn stack tooltip, "No free square left on rank N" refusal), so Pawn Horde reads "ranks 1-2". The pawn stack places the next pawn on the first free square of `allowed_deploy_squares` (rank order from `pawn_ranks()`).
 - **Run end screen**: the unlock panel shows the new piece set (as today) and a line per newly unlocked piece pool option (pawn token + "New piece pool: Pawn Horde"); only a piece pool option new → just the piece pool option block.
 - **Title screen**: a "Piece pools" progress line next to "Piece sets".
-- **Sim bot**: picks a random unlocked piece pool option and set (Horde with `HORDE_CHANCE` once unlocked, counted in `horde_runs`), passes both to `choose_piece_set`. Its deck invariant becomes "never below min(min_deck_size, starting deck size)". Its random roster already uses `allowed_deploy_squares`. Run-log check expects `"piece_pool_option"`.
+- **Sim bot**: picks a random unlocked piece pool option and set (Horde with `HORDE_CHANCE` once unlocked, counted in `horde_runs`), goes through both steps (`choose_piece_pool_option`, then `choose_piece_set`). Its deck invariant becomes "never below min(min_deck_size, starting deck size)". Its random roster already uses `allowed_deploy_squares`. Run-log check expects `"piece_pool_option"`.
 
 ## Acceptance criteria
 See docs/PLAN.md (B1–B8).
@@ -50,4 +49,4 @@ See docs/PLAN.md (B1–B8).
 - `tests/unit/run/test_piece_pool_options.gd` (new): available_piece pool options, choose with default / horde / locked / unknown piece pool option; Horde collection, deck (Pawn + Move), pawn ranks, validation messages, Auto passes validation (Standard, Fire, with Travel Throne, Deep Bench, with a bought rook, small pools); Default unchanged vs `starting_collection`.
 - `tests/unit/run/test_meta_store.gd`: piece pool options default, unlock persists, old save without key, unknown ids ignored.
 - `tests/unit/run/test_run_session_flow.gd`: boss win unlocks Fire and Pawn Horde, both persist, a next run can start Horde + Fire.
-- `tests/integration/test_ui_start_select.gd` (new): 8 tiles, locked ones explained and refused, mouse and keys pick, Start starts the run with the pair and goes to artifacts or map.
+- `tests/integration/test_ui_start_select.gd` (new): four tiles a step, locked ones explained and refused, mouse, number keys, Enter / Space and arrows pick, Back keeps step 1's choice, the run starts with the pair and goes to artifacts or map.

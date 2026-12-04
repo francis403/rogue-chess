@@ -7,7 +7,8 @@ const UiDriver := preload("res://tests/integration/ui_helpers/ui_driver.gd")
 const REAL_META_PATH := "user://meta.json"
 const RunEndScreen := preload("res://scripts/ui/screens/run_end_screen.gd")
 ## Start screen tiles: piece pool options 0-3, then piece sets 4-7 (Standard, Fire, ...).
-const FIRE_TILE := 5
+## The Fire tile on the piece set screen (D100).
+const FIRE_TILE := 1
 
 var ui: UiDriver
 
@@ -27,15 +28,14 @@ func test_second_run_with_unlocks_shows_artifacts_and_fire() -> void:
 	assert_true(_has_label(ui.screen(), "%d / %d unlocked" % [pool.size(), pool.size()]), "every artifact shown as unlocked")
 
 	assert_true(ui.press(ui.button("New Game")))
+	assert_true(await ui.wait_screen("POOL_SELECT"))
+	ui.click(ui.select_tiles()[0])
 	assert_true(await ui.wait_screen("SET_SELECT"))
 	var tiles := ui.select_tiles()
-	assert_eq(tiles.size(), 8)
+	assert_eq(tiles.size(), 4)
 	assert_false(tiles[FIRE_TILE].is_locked, "Fire is selectable once unlocked")
 	ui.click(tiles[FIRE_TILE])
-	assert_true(tiles[FIRE_TILE].is_selected)
-	var start := ui.button("Start run")
-	assert_true(ui.press(start))
-	ui.force_press(start)  # double press: the second start is ignored, nothing doubles
+	ui.click(tiles[FIRE_TILE])  # double click: the second pick is ignored, nothing doubles
 	assert_true(await ui.wait_screen("ARTIFACT_SELECT"), "artifacts are unlocked, so the artifact step is shown")
 	assert_eq(Game.run.piece_set, "fire")
 	assert_eq(Game.run.collection.size(), 16, "one starting collection, not two")
@@ -83,10 +83,9 @@ func test_losing_by_skipping_every_turn_ends_the_run_with_an_artifact_unlock() -
 	ui = UiDriver.new(self, "loss_run")
 	await ui.start()
 	assert_true(ui.press(ui.button("New Game")))
-	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_true(await ui.wait_screen("POOL_SELECT"))
 	Game.new_run(3)
-	assert_true(await ui.wait_screen("SET_SELECT"))
-	assert_true(ui.press(ui.button("Start run")))
+	assert_true(await ui.pick_start())
 	assert_true(await ui.wait_screen("MAP"))
 	assert_true(ui.click_map_node("M1"))
 	assert_true(await ui.wait_screen("MATCH_SETUP"))
@@ -137,10 +136,12 @@ func test_losing_by_skipping_every_turn_ends_the_run_with_an_artifact_unlock() -
 
 	# The next run now has the artifact step with that one artifact.
 	assert_true(ui.press(ui.button("Start new run")))
-	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_true(await ui.wait_screen("POOL_SELECT"))
 	assert_eq(Sfx.stinger_time_left(), 0.0, "leaving the run end fades its stinger out")
+	ui.click(ui.select_tiles()[0])
+	assert_true(await ui.wait_screen("SET_SELECT"))
 	assert_true(ui.select_tiles()[FIRE_TILE].is_locked, "Fire is still locked after a loss")
-	assert_true(ui.press(ui.button("Start run")))
+	ui.click(ui.select_tiles()[0])
 	assert_true(await ui.wait_screen("ARTIFACT_SELECT"))
 	assert_eq(ui.select_tiles().size(), 1)
 	assert_true(ui.press(ui.button("Continue to the map")), "taking no artifact is allowed")

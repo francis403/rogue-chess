@@ -28,12 +28,20 @@ func _pick(items: Array) -> Variant:
 	return items[rng.randi_range(0, items.size() - 1)]
 
 
+## The run's starting deck size (D93: a Pawn Horde starts below min_deck_size).
+func _starting_deck_size(session: RunSession) -> int:
+	for option in session.available_piece_pool_options():
+		if option["id"] == session.piece_pool_option:
+			return int(option["deck_size"])
+	return 0
+
+
 func _check_invariants(session: RunSession) -> String:
 	if not Phase.values().has(session.phase):
 		return "invalid phase"
 	if session.points < 0:
 		return "negative points"
-	if session.phase != Phase.SET_SELECT and session.deck.size() < int(GameConfig.value("economy", "min_deck_size")):
+	if session.piece_set != "" and session.deck.size() < mini(int(GameConfig.value("economy", "min_deck_size")), _starting_deck_size(session)):
 		return "deck below the minimum"
 	var upgrades := {"card": GameConfig.data("upgrades")["card"], "piece": GameConfig.data("upgrades")["piece"]}
 	for card in session.deck:
@@ -97,6 +105,9 @@ func _step(session: RunSession) -> String:
 		if before != [session.phase, session.points, session.deck.size(), session.collection.size()]:
 			return "refused action changed state"
 	match session.phase:
+		Phase.POOL_SELECT:
+			var options := session.available_piece_pool_options().filter(func(o: Dictionary) -> bool: return not o["locked"])
+			return _expect_ok(session.choose_piece_pool_option(_pick(options)["id"]))
 		Phase.SET_SELECT:
 			var unlocked := session.available_piece_sets().filter(func(s: Dictionary) -> bool: return not s["locked"])
 			return _expect_ok(session.choose_piece_set(_pick(unlocked)["id"]))

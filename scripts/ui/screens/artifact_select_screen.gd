@@ -14,7 +14,7 @@ var _order: Array[String] = []
 
 func _ready() -> void:
 	var run := Game.run
-	var body := Ui.frame(self, "New run · step 2", "Choose your artifacts",
+	var body := Ui.frame(self, "New run · step 3", "Choose your artifacts",
 		"Artifacts are passive and last the whole run. Pick up to %d, or none." % run.max_starting_artifacts())
 	# One wide row per artifact (no half-empty tiles); past ARTIFACT_LIST_MAX they
 	# pair up, and an odd last tile sits centred under the pairs.

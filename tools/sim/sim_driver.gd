@@ -129,8 +129,10 @@ func _play_run(session: RunSession, profile: Dictionary) -> bool:
 ## One run-level decision. False when a failure was recorded and the run must stop.
 func _step(session: RunSession, profile: Dictionary) -> bool:
 	match session.phase:
+		RunSession.Phase.POOL_SELECT:
+			return _ok(session.choose_piece_pool_option(_pick_piece_pool_option(session)), "choose_piece_pool_option")
 		RunSession.Phase.SET_SELECT:
-			var started := _ok(session.choose_piece_set(_pick_piece_set(session), _pick_piece_pool_option(session)), "choose_piece_set")
+			var started := _ok(session.choose_piece_set(_pick_piece_set(session)), "choose_piece_set")
 			_starting_deck_size = session.deck.size()
 			return started
 		RunSession.Phase.ARTIFACT_SELECT:

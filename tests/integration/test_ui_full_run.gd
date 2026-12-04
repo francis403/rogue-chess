@@ -18,9 +18,11 @@ const REAL_META_PATH := "user://meta.json"
 const RUN_SEEDS := [5, 8, 1, 7, 2, 3]
 const ROUTE := ["M1", "L2", "L3", "L4", "L5", "L6", "BOSS"]
 ## Start screen tiles: piece pool options 0-3 (Default, Pawn Horde, ...), then piece sets 4-7 (Standard, Fire, ...).
+## Tile indices on the two new-run screens (D100).
+const DEFAULT_TILE := 0
 const HORDE_TILE := 1
-const STANDARD_TILE := 4
-const FIRE_TILE := 5
+const STANDARD_TILE := 0
+const FIRE_TILE := 1
 
 var ui: UiDriver
 var _saved_pool_size: int
@@ -84,15 +86,16 @@ func test_first_run_end_to_end_through_the_ui() -> void:
 	# Start new run -> set select with a fresh session, Fire now selectable.
 	var finished_run: RunSession = Game.run
 	assert_true(ui.press(ui.button("Start new run")))
-	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_true(await ui.wait_screen("POOL_SELECT"))
 	assert_ne(Game.run, finished_run, "a new RunSession")
-	assert_eq(Game.run.phase_name(), "SET_SELECT")
+	assert_eq(Game.run.phase_name(), "POOL_SELECT")
 	assert_eq(Game.run.wins, 0)
 	assert_eq(Game.run.points, 0)
 	assert_eq(Game.run.visited, [] as Array[String])
-	var tiles := ui.select_tiles()
-	assert_false(tiles[FIRE_TILE].is_locked, "Fire is unlocked for the next run")
-	assert_false(tiles[HORDE_TILE].is_locked, "Pawn Horde is unlocked for the next run")
+	assert_false(ui.select_tiles()[HORDE_TILE].is_locked, "Pawn Horde is unlocked for the next run")
+	ui.click(ui.select_tiles()[DEFAULT_TILE])
+	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_false(ui.select_tiles()[FIRE_TILE].is_locked, "Fire is unlocked for the next run")
 
 	assert_eq(ui.failures, [] as Array[String], "every click played the expected card; Redraw/End turn states were right")
 	assert_eq(UiDriver.read(REAL_META_PATH), real_meta_before, "the real meta.json is never touched")
@@ -103,20 +106,28 @@ func test_first_run_end_to_end_through_the_ui() -> void:
 func _first_run(run_seed: int) -> bool:
 	assert_eq(ui.screen_name(), "TITLE")
 	assert_true(ui.press(ui.button("New Game")), "New Game button pressed")
-	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_true(await ui.wait_screen("POOL_SELECT"))
 	var unseeded_run: RunSession = Game.run
 	Game.new_run(run_seed)  # what New Game does, with a fixed seed so the run is reproducible
-	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_true(await ui.wait_screen("POOL_SELECT"))
 	assert_ne(Game.run, unseeded_run)
 
-	# Start screen: Fire is locked on the first run, Default + Standard start it; the artifact step is skipped.
+	# Two steps (D100): Pawn Horde and Fire are locked on the first run, Default then
+	# Standard start it; the artifact step is skipped.
 	var tiles := ui.select_tiles()
-	assert_eq(tiles.size(), 8, "four piece pool and four piece set tiles")
+	assert_eq(tiles.size(), 4, "four piece pool tiles")
+	assert_true(tiles[HORDE_TILE].is_locked, "Pawn Horde is locked on the first run")
+	ui.click(tiles[HORDE_TILE])
+	assert_eq(Game.run.phase_name(), "POOL_SELECT", "clicking the locked Pawn Horde tile does nothing")
+	ui.click(tiles[DEFAULT_TILE])
+	assert_true(await ui.wait_screen("SET_SELECT"))
+	tiles = ui.select_tiles()
+	assert_eq(tiles.size(), 4, "four piece set tiles")
 	assert_true(tiles[FIRE_TILE].is_locked, "Fire is locked on the first run")
 	ui.click(tiles[FIRE_TILE])
 	assert_eq(Game.run.piece_set, "", "clicking the locked Fire tile does nothing")
-	assert_true(tiles[STANDARD_TILE].is_selected, "Standard stays selected")
-	assert_true(ui.press(ui.button("Start run")))
+	assert_true(tiles[STANDARD_TILE].is_selected, "Standard is preselected")
+	ui.click(tiles[STANDARD_TILE])
 	assert_true(await ui.wait_screen("MAP"), "no artifact is unlocked, so the artifact step is skipped")
 	assert_eq(Game.run.piece_set, "standard")
 	assert_eq(Game.run.piece_pool_option, "default")

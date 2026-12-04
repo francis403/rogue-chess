@@ -132,8 +132,9 @@ Spec: [specs/piece-type-select.md](specs/piece-type-select.md).
 - D92. Auto: pawns on the first pawn rank up to the quota (`auto_pawns`, else `default_roster.pawns`), then non-pawns on the piece rank, then the rest of the pawn quota on the other pawn ranks' free squares. With one pawn rank this is D74. Pawn Horde's quota is 11.
 - D93. The starting card deck keeps its rule (one card per non-king type + Move): Pawn Horde starts with Pawn + Move. `min_deck_size` only limits card removal.
 - D94. A boss win unlocks `piece_sets.json: boss_unlock` (Fire) and every `piece_pool_options.json: boss_unlock` id (Pawn Horde). Temporary; the trigger stays in config. `unlock_result()` keeps the piece-set keys and adds `set_is_new` and `piece_pool_options`.
-- D95. Any unlocked piece pool option goes with any unlocked piece set. Default and Standard are preselected; the run starts only on Start run.
+- D95. Any unlocked piece pool option goes with any unlocked piece set. Default and Standard are preselected (how the run starts: D100).
 - D96. Communist (`piece_pool_options.json: coming_soon`) and filler tiles up to `ux.json: start_select.tiles_per_row` (4) are locked placeholders; nothing of their rules is implemented.
 - D97. Every piece pool option uses the same pool size, deploy budget, shop, coaching and opponents. A Pawn Horde may buy other pieces in the shop; Called Up is never offered on pawns (D86), so a pawns-only Horde gets no upgrade offer.
 - D98. The sim bot picks a random unlocked piece pool option and piece set.
 - D99. `meta.json` gains `unlocked_piece_pool_options`; a save without it loads the default piece pool options.
+- D100. The start is two screens: step 1 `POOL_SELECT` picks the piece pool option, step 2 `SET_SELECT` the piece set, artifacts become step 3. Picking a tile confirms it and moves on; the current choice is preselected and focused. Back on step 2 returns to step 1 with its choice kept. `choose_piece_set()` still works from step 1 and then picks both at once, so tests, tools and Default + Standard callers are unchanged.

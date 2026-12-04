@@ -1,18 +1,17 @@
 extends GutTest
-## The start screen through the real UI (D89–D96): two rows of four tiles (piece pool options,
-## then piece sets), locked tiles explained and refused, mouse and keyboard picks,
-## Start run with the chosen pair; and a Pawn Horde's roster screen.
+## The two new-run screens through the real UI (D89–D96, D100): step 1 piece pool
+## options, step 2 piece sets, four tiles each; locked tiles explained and
+## refused, mouse and keyboard picks, Back, the run starting with the pair; and a
+## Pawn Horde's roster screen.
 
 const UiDriver := preload("res://tests/integration/ui_helpers/ui_driver.gd")
 
-## Tile order: piece pool options 0-3 (Default, Pawn Horde, Communist, filler), sets 4-7 (Standard, Fire, filler, filler).
+## Step 1 tiles: Default, Pawn Horde, Communist, filler. Step 2: Standard, Fire, filler, filler.
 const DEFAULT_TILE := 0
 const HORDE_TILE := 1
 const COMMUNIST_TILE := 2
-const STANDARD_TILE := 4
-const FIRE_TILE := 5
-const FRESH_LOCKS := [false, true, true, true, false, true, true, true]
-const UNLOCKED_LOCKS := [false, false, true, true, false, false, true, true]
+const STANDARD_TILE := 0
+const FIRE_TILE := 1
 
 var ui: UiDriver
 
@@ -21,23 +20,18 @@ func after_each() -> void:
 	await ui.stop()
 
 
-## Starts the driver, optionally with Fire + Pawn Horde (and artifacts) unlocked, and opens the start screen.
+## Starts the driver, optionally with Fire + Pawn Horde (and artifacts) unlocked, and opens step 1.
 func _open(unlock_horde_and_fire: bool, artifacts: Array = []) -> void:
 	ui = UiDriver.new(self, "start_select")
 	await ui.start(["fire"] if unlock_horde_and_fire else [], artifacts)
 	if unlock_horde_and_fire:
 		Game.unlocks().unlock_piece_pool_option("pawn_horde")
 	Game.new_run(4)
-	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_true(await ui.wait_screen("POOL_SELECT"))
 
 
 func _locks() -> Array:
 	return ui.select_tiles().map(func(tile: SelectTile) -> bool: return tile.is_locked)
-
-
-func _selected() -> Array:
-	var tiles := ui.select_tiles()
-	return range(tiles.size()).filter(func(i: int) -> bool: return tiles[i].is_selected)
 
 
 func _has_label(root: Node, text: String) -> bool:
@@ -47,22 +41,36 @@ func _has_label(root: Node, text: String) -> bool:
 	return false
 
 
-func test_fresh_meta_shows_eight_tiles_and_explains_every_lock() -> void:
+func _focus() -> Control:
+	return ui.main.get_viewport().gui_get_focus_owner()
+
+
+func test_fresh_meta_shows_four_tiles_a_step_and_explains_every_lock() -> void:
 	await _open(false)
 	var tiles := ui.select_tiles()
-	assert_eq(tiles.size(), 8)
-	assert_eq(_locks(), FRESH_LOCKS)
-	assert_eq(_selected(), [DEFAULT_TILE, STANDARD_TILE], "Default and Standard are preselected")
+	assert_eq(_locks(), [false, true, true, true])
 	assert_true(_has_label(tiles[HORDE_TILE], "Locked · Beat the boss to unlock"))
-	assert_true(_has_label(tiles[FIRE_TILE], "Locked · Beat the boss to unlock"))
 	assert_true(_has_label(tiles[COMMUNIST_TILE], "Coming soon"))
 	assert_true(_has_label(tiles[3], "Locked · More to come"))
-	for i in [6, 7]:
-		assert_true(_has_label(tiles[i], "Locked · More to come"))
 	for i in tiles.size():
 		if tiles[i].is_locked:
 			assert_true(tiles[i].tooltip_text.contains("Locked") or tiles[i].tooltip_text.contains("Coming soon"), "tile %d's tooltip says why" % i)
-	assert_true(_has_label(tiles[DEFAULT_TILE], "Selected"))
+	assert_true(_has_label(tiles[DEFAULT_TILE], "Selected"), "Default is preselected")
+	ui.click(tiles[DEFAULT_TILE])
+	assert_true(await ui.wait_screen("SET_SELECT"))
+	tiles = ui.select_tiles()
+	assert_eq(_locks(), [false, true, true, true])
+	assert_true(_has_label(tiles[FIRE_TILE], "Locked · Beat the boss to unlock"))
+	assert_true(_has_label(tiles[2], "Locked · More to come"))
+	assert_true(_has_label(tiles[STANDARD_TILE], "Selected"), "Standard is preselected")
+
+
+func test_unlocked_meta_opens_horde_and_fire() -> void:
+	await _open(true)
+	assert_eq(_locks(), [false, false, true, true])
+	ui.click(ui.select_tiles()[DEFAULT_TILE])
+	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_eq(_locks(), [false, false, true, true])
 
 
 func test_locked_tiles_refuse_with_their_reason_and_change_nothing() -> void:
@@ -70,110 +78,103 @@ func test_locked_tiles_refuse_with_their_reason_and_change_nothing() -> void:
 	var tiles := ui.select_tiles()
 	var status: Label = ui.screen()._status
 	ui.click(tiles[HORDE_TILE])
-	assert_string_contains(status.text, "beat the boss")
+	assert_eq(status.text, "Pawn Horde is locked: beat the boss to unlock it")
 	ui.click(tiles[COMMUNIST_TILE])
-	assert_string_contains(status.text, "coming soon")
-	ui.press_key(KEY_6)  # Fire
-	assert_string_contains(status.text, "Fire is locked")
-	ui.press_key(KEY_8)  # a filler
-	assert_string_contains(status.text, "locked")
-	assert_eq(_selected(), [DEFAULT_TILE, STANDARD_TILE], "nothing changed")
+	assert_eq(status.text, "Communist is coming soon: it can't be played yet")
+	ui.press_key(KEY_4)
+	assert_eq(status.text, "More to come: this slot is locked until a later update")
+	assert_eq(Game.run.phase_name(), "POOL_SELECT")
+	assert_eq(Game.run.piece_pool_option, "")
+	ui.click(tiles[DEFAULT_TILE])
+	assert_true(await ui.wait_screen("SET_SELECT"))
+	ui.click(ui.select_tiles()[FIRE_TILE])
+	assert_eq(ui.screen()._status.text, "Fire is locked: beat the boss to unlock it")
 	assert_eq(Game.run.phase_name(), "SET_SELECT")
 	assert_eq(Game.run.piece_set, "")
 
 
-func test_default_start_is_the_classic_run() -> void:
+func test_default_then_standard_is_the_classic_run() -> void:
 	await _open(false)
-	assert_true(ui.press(ui.button("Start run")))
-	assert_true(await ui.wait_screen("MAP"), "no artifacts unlocked: straight to the map")
+	assert_true(await ui.pick_start(DEFAULT_TILE, STANDARD_TILE))
+	assert_true(await ui.wait_screen("MAP"), "no artifact unlocked: straight to the map")
 	assert_eq(Game.run.piece_pool_option, "default")
 	assert_eq(Game.run.piece_set, "standard")
-	var types: Array = Game.run.collection.map(func(piece: PieceData) -> String: return piece.type)
-	assert_eq(types, GameConfig.value("economy", "starting_collection"))
-	assert_eq(Game.run.deck.size(), 6, "one card per non-king type + Move")
+	assert_eq(Game.run.collection.size(), 16)
+	assert_eq(Game.run.deck.size(), 6)
 
 
-func test_mouse_picks_horde_and_fire_and_start_runs_them() -> void:
-	await _open(true, ["foresight"])
+func test_mouse_picks_horde_then_fire_and_double_clicks_start_once() -> void:
+	await _open(true, ["holes"])
 	var tiles := ui.select_tiles()
-	assert_eq(_locks(), UNLOCKED_LOCKS)
 	ui.click(tiles[HORDE_TILE])
+	ui.click(tiles[HORDE_TILE])  # a double click picks once
+	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_eq(Game.run.piece_pool_option, "pawn_horde")
+	tiles = ui.select_tiles()
 	ui.click(tiles[FIRE_TILE])
-	assert_eq(_selected(), [HORDE_TILE, FIRE_TILE], "one pick per row")
-	assert_true(_has_label(tiles[HORDE_TILE], "Selected"))
-	assert_true(_has_label(tiles[DEFAULT_TILE], "Pick"))
-	assert_eq(Game.run.phase_name(), "SET_SELECT", "picking never starts the run")
-	var start := ui.button("Start run")
-	assert_true(ui.press(start))
-	ui.force_press(start)  # a double press is ignored
-	assert_eq(ui.screen()._status.text, "", "no refusal from the second press")
-	assert_true(await ui.wait_screen("ARTIFACT_SELECT"), "an artifact is unlocked: the artifact step")
-	assert_eq(Game.run.piece_pool_option, "pawn_horde")
+	ui.click(tiles[FIRE_TILE])
+	assert_true(await ui.wait_screen("ARTIFACT_SELECT"), "an artifact is unlocked: step 3")
 	assert_eq(Game.run.piece_set, "fire")
-	assert_eq(Game.run.collection.size(), 12)
-	var deck_types: Array = Game.run.deck.map(func(card: CardData) -> String: return card.type)
-	assert_eq(deck_types, ["pawn", "move"])
+	assert_eq(Game.run.collection.size(), 12, "one starting collection, not two")
+	assert_eq(Game.run.deck.map(func(card: CardData) -> String: return card.type), ["pawn", "move"])
 
 
-func test_keyboard_number_keys_enter_on_a_tile_and_enter_on_start() -> void:
+func test_back_returns_to_step_one_with_the_pick_kept() -> void:
 	await _open(true)
-	ui.press_key(KEY_2)
-	ui.press_key(KEY_6)
-	assert_eq(_selected(), [HORDE_TILE, FIRE_TILE])
-	ui.press_key(KEY_1)
-	assert_eq(_selected(), [DEFAULT_TILE, FIRE_TILE])
-	var tiles := ui.select_tiles()
-	tiles[STANDARD_TILE].grab_focus()
-	ui.press_key(KEY_ENTER)
-	assert_eq(_selected(), [DEFAULT_TILE, STANDARD_TILE], "Enter picks the focused tile")
-	tiles[HORDE_TILE].grab_focus()
-	ui.press_key(KEY_SPACE)
-	assert_eq(_selected(), [HORDE_TILE, STANDARD_TILE], "Space too")
-	ui.button("Start run").grab_focus()
-	ui.press_key(KEY_ENTER)
-	assert_true(await ui.wait_screen("MAP"))
-	assert_eq(Game.run.piece_pool_option, "pawn_horde")
-	assert_eq(Game.run.piece_set, "standard")
-
-
-## Real focus navigation: arrows between the rows, Tab past the last tile onto
-## Back and Start run, then Enter starts the run with what was picked.
-func test_keyboard_focus_moves_between_rows_and_onto_start_run() -> void:
-	await _open(true)
-	var tiles := ui.select_tiles()
-	var viewport := ui.main.get_viewport()
-	tiles[DEFAULT_TILE].grab_focus()
-	ui.press_key(KEY_DOWN)
-	assert_eq(viewport.gui_get_focus_owner(), tiles[STANDARD_TILE], "down: the tile under it")
-	ui.press_key(KEY_RIGHT)
-	assert_eq(viewport.gui_get_focus_owner(), tiles[FIRE_TILE], "right: the next set")
-	ui.press_key(KEY_ENTER)
-	assert_eq(_selected(), [DEFAULT_TILE, FIRE_TILE])
-	ui.press_key(KEY_UP)
-	assert_eq(viewport.gui_get_focus_owner(), tiles[HORDE_TILE], "up: the piece pool above")
-	ui.press_key(KEY_SPACE)
-	assert_eq(_selected(), [HORDE_TILE, FIRE_TILE])
-	tiles[tiles.size() - 1].grab_focus()
-	ui.press_key(KEY_TAB)
-	assert_eq(viewport.gui_get_focus_owner(), ui.button("Back to title"), "Tab: past the last tile")
-	ui.press_key(KEY_TAB)
-	assert_eq(viewport.gui_get_focus_owner(), ui.button("Start run"))
-	ui.press_key(KEY_ENTER)
-	assert_true(await ui.wait_screen("MAP"))
-	assert_eq(Game.run.piece_pool_option, "pawn_horde")
-	assert_eq(Game.run.piece_set, "fire")
-
-
-func test_start_run_has_focus_when_the_screen_opens() -> void:
-	await _open(false)
+	ui.click(ui.select_tiles()[HORDE_TILE])
+	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_true(ui.press(ui.button("Back")))
+	assert_true(await ui.wait_screen("POOL_SELECT"))
+	assert_true(ui.select_tiles()[HORDE_TILE].is_selected, "step 1 reopens on Pawn Horde")
 	await ui.frames(2)
-	assert_eq(ui.main.get_viewport().gui_get_focus_owner(), ui.button("Start run"))
+	assert_eq(_focus(), ui.select_tiles()[HORDE_TILE], "and focuses it, so Enter keeps it")
+	ui.press_key(KEY_ENTER)
+	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_eq(Game.run.piece_pool_option, "pawn_horde")
+	assert_true(ui.press(ui.button("Back")))
+	assert_true(await ui.wait_screen("POOL_SELECT"))
+	assert_true(ui.press(ui.button("Back to title")))
+	assert_true(await ui.wait_screen("TITLE"))
+
+
+func test_keyboard_number_keys_enter_and_space() -> void:
+	await _open(true)
+	await ui.frames(2)
+	assert_eq(_focus(), ui.select_tiles()[DEFAULT_TILE], "the preselected tile has focus")
+	ui.press_key(KEY_2)
+	assert_true(await ui.wait_screen("SET_SELECT"))
+	assert_eq(Game.run.piece_pool_option, "pawn_horde", "2 picks Pawn Horde")
+	await ui.frames(2)
+	assert_eq(_focus(), ui.select_tiles()[STANDARD_TILE])
+	ui.select_tiles()[FIRE_TILE].grab_focus()
+	ui.press_key(KEY_SPACE)
+	assert_true(await ui.wait_screen("MAP"))
+	assert_eq(Game.run.piece_set, "fire", "Space picks the focused tile")
+
+
+## Real focus navigation: arrows along the row, then Enter picks.
+func test_keyboard_arrows_move_along_the_row() -> void:
+	await _open(true)
+	await ui.frames(2)
+	var tiles := ui.select_tiles()
+	ui.press_key(KEY_RIGHT)
+	assert_eq(_focus(), tiles[HORDE_TILE], "right: the next tile")
+	ui.press_key(KEY_RIGHT)
+	ui.press_key(KEY_LEFT)
+	assert_eq(_focus(), tiles[HORDE_TILE], "left: back")
+	ui.press_key(KEY_ENTER)
+	assert_true(await ui.wait_screen("SET_SELECT"))
+	await ui.frames(2)
+	ui.press_key(KEY_RIGHT)
+	assert_eq(_focus(), ui.select_tiles()[FIRE_TILE])
+	ui.press_key(KEY_ENTER)
+	assert_true(await ui.wait_screen("MAP"))
+	assert_eq([Game.run.piece_pool_option, Game.run.piece_set], ["pawn_horde", "fire"])
 
 
 func test_horde_roster_reads_ranks_one_and_two_and_auto_starts() -> void:
 	await _open(true)
-	ui.press_key(KEY_2)
-	assert_true(ui.press(ui.button("Start run")))
+	assert_true(await ui.pick_start(HORDE_TILE, STANDARD_TILE))
 	assert_true(await ui.wait_screen("MAP"))
 	assert_true(ui.click_map_node("M1"))
 	assert_true(await ui.wait_screen("MATCH_SETUP"))
