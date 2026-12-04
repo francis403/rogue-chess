@@ -1,3 +1,61 @@
+# Feature plan — Medieval piece pool + six new piece types, 2026-12-04
+
+Source: Miro board "MVP New Piece Set + Pieces" / "Set 1: Medival" + "Clarifications 2026-12-04". Spec: [specs/medieval-pieces.md](specs/medieval-pieces.md). Decisions D101–D126 in [DECISIONS.md](DECISIONS.md).
+
+## Conventions (explored once)
+- Godot 4.7, GDScript, tabs, typed vars, `##` doc comments citing D-numbers, KISS. Pure logic in `scripts/core/` (RefCounted, no nodes); UI in `scripts/ui/` + `scenes/`. Every number in `config/*.json` (`GameConfig.data(name)` / `GameConfig.value(name, key)`); tests edit the config cache and restore it in `after_each`.
+- Engine: `ChessMatch` (actions return event dictionaries; errors are `{"type": "error", "reason"}` events), `MoveGenerator` (raw moves, dispatch on piece type), `MatchPiece` (match-only state, `copy()` for AI clones), `MatchSide` (deck piles, energy, score). Every new piece state must survive `clone()`.
+- `RunSession` is the one source of rules for UI and sim: `_ok()` / `_fail(msg)`, `_phase_error()`, `logger.log_event()`. Shop upgrades: `upgrades.json: piece.<id>` + `economy.json: shop.upgrade_pool`, filtered by `_upgrades_for()` (`not_for`).
+- AI: `MatchAI.choose_action()` / `apply_action()`; the sim bot (`tools/sim/sim_driver.gd`) drives both sides through them and checks invariants (`action_error`, `state_error`).
+- Tests: GUT, `tests/unit/<area>/` (helpers `match_helper.gd`, `run_test_helper.gd`), UI-driven `tests/integration/` (`ui_helpers/ui_driver.gd`). Docs to keep in step: `docs/API.md`, `docs/DECISIONS.md`, the spec, README controls.
+- Shared config (PM, written before delegation): `pieces.json`, `cards.json`, `upgrades.json`, `economy.json: shop.upgrade_pool`, `piece_pool_options.json: medieval`. Implementers may add keys, never change these numbers.
+- Baseline (2026-12-04, before any change): GUT 573/573; 100-run sim seed 1 PASS, 0 failures.
+
+## Tasks
+| # | Task | Owner | Depends on | Owned files |
+|---|------|-------|------------|-------------|
+| E1 | Engine pieces: MatchPiece state, MoveGenerator for the six types, Rock immunity + start bonus, Jester flip, Cat lives, Range +1, unit tests | Engine implementer | – | `scripts/core/match/match_piece.gd`, `move_generator.gd`, `chess_match.gd`, `scripts/core/data/piece_data.gd` (doc only), `tests/unit/match/test_medieval_pieces.gd` (new), `docs/API.md` (ChessMatch section) |
+| E2 | Cards and effects: added cards, Mark, Sap, effect plays, redraw rule, Seer preview, unit tests | Cards implementer | E1 | `scripts/core/match/chess_match.gd`, `match_side.gd`, `scripts/core/data/card_data.gd`, `tests/unit/match/test_medieval_cards.gd` (new), `docs/API.md` (ChessMatch section) |
+| R1 | Run: Medieval option, `only_for`, extra_cards pools, shop upgrades, opponent `medieval` + map floor 4, unit tests, existing run tests updated | Run implementer | – (parallel with E1/E2) | `scripts/core/run/run_session.gd`, `scripts/core/meta/meta_store.gd` (only if needed), `config/opponents.json`, `config/map.json`, `tests/unit/run/test_medieval_run.gd` (new), existing `tests/unit/run/*`, `docs/API.md` (RunSession section) |
+| A1 | AI on both sides + sim: new moves/captures/effects in MatchAI, sim invariants and summary, unit tests | AI implementer | E2, R1 | `scripts/core/ai/match_ai.gd`, `config/ai.json`, `tools/sim/sim_driver.gd`, `tools/sim/run_sim.gd`, `tests/unit/ai/test_match_ai_medieval.gd` (new), `tests/unit/ai/test_match_ai.gd`, `tests/integration/test_sim_smoke.gd`, `docs/API.md` (MatchAI section) |
+| U1 | UI: start tile, tokens, cards, Mark targeting, Sap, Seer preview, event text, shop row, integration test, README controls | UI implementer | E2, R1 | `scripts/ui/**`, `scenes/**`, `tests/integration/test_ui_medieval.gd` (new), existing `tests/integration/*` and `tests/unit/ui/*` only where the change breaks them, `tools/screenshots/*` only if broken, `README.md`, `docs/UX_DECISIONS.md` |
+| V1 | Independent review of the diff against C1–C10 | Reviewer | E1–U1 | none (read only) |
+| PM | Spec, plan, decisions, shared config, verification | PM | – | `docs/specs/medieval-pieces.md`, `docs/PLAN.md`, `docs/DECISIONS.md`, shared config above |
+
+## Acceptance criteria
+- C1. Start screen: a Medieval tile (unlocked) is picked with the mouse and with the keyboard (1–4 / arrows + Enter); with any set it starts a run whose collection is the Medieval list and whose deck is Seer, Jester, Bounty Hunter, Cat, Pawn, Rock, Sapper, Move.
+- C2. Every piece rule (spec M3–M6, D102–D112) works in `ChessMatch` and has a unit test, including: Cat's start square occupied (by the capturer and by another piece) → lost; Rock next to an attacker (neither can capture; slider blocked; explosion skips it; no check from a Rock); Jester flips (form per turn, both sides, first-turn knight, card fits either form); start bonus per Rock.
+- C3. Mark and Sap (M7–M9, M11): cards added at match start (incl. upgrade, both sides), Mark targets/refusals/bonus, Sap penalty/stacking/floor/escape budget, effect plays block redraw; Seer preview shows the top card and disappears when the Seer is captured (and after a reshuffle shows the new top). Unit tests for each.
+- C4. Shop: "+1 Mark card" / "+1 Sap card" offered only on an unupgraded Bounty Hunter / Sapper, bought with points into the single upgrade slot, never coached; the next match deck holds 2 Mark / 2 Sap cards. Unit tests.
+- C5. Opponent `medieval` fields the new pieces on floor 4; the AI plays and evaluates the new pieces and Mark/Sap on both sides (unit tests; no `MatchAI: legal play rejected` errors in the sim).
+- C6. UI: tokens show type, Jester form, Cat lives, Mark, Rock; Mark is played by card → target click (Esc cancels); Sap plays at once; Seer preview appears and disappears; every new event has text; the shop row shows the new upgrades; existing layout checks (1280×720, Large text) pass.
+- C7. `tests/integration/test_ui_medieval.gd`: Medieval picked by mouse and by keyboard; a run plays map → match → reward through the UI with the new pieces.
+- C8. `Godot --headless -s addons/gut/gut_cmdln.gd -gconfig=res://.gutconfig.json`: all tests pass (baseline 573).
+- C9. `Godot --headless -s tools/sim/run_sim.gd -- --runs=100 --seed=1`: exit 0, 0 failures; the summary shows Medieval runs > 0 and matches vs `medieval` > 0.
+- C10. Conventions: typed GDScript, `##` docs citing D-numbers, `_ok/_fail`, no magic numbers outside config, Default / Pawn Horde / Standard / Fire unchanged, no unrelated edits; API.md, README controls, spec and DECISIONS in step.
+
+## Status
+Verification (2026-12-04, PM ran it): GUT 697/697 (baseline 573); 100-run sim seed 1 exit 0, 0 failures, 26 Medieval runs, 62 matches vs `medieval`, no rejected AI plays (A1 also ran seeds 2 and 3: clean).
+
+| # | Status |
+|---|--------|
+| E1 | done, 1 loop; verified by PM (unit 529/529) |
+| E2 | done, 3 loops (loop 2: escape safety models the Cat respawn D124, Jester-flip check D126, `first_side()`; loop 3: D126 limited to a flipped Jester) |
+| R1 | done, 1 loop (+ PM: readable type names in deploy messages, D125) |
+| A1 | done, 3 loops (loop 2: `first_side()`, answers flip checks, sim deck baseline; loop 3: flip-check escapability simulated on a clone) |
+| U1 | done, 2 loops (loop 2: flip-check prompt both ways, Sap and Seer-hide UI tests, +1 Mark/Sap badge, redraw hint) |
+| V1 | done: 3 rounds. R1: 0 blockers, 2 majors, 4 minors (all fixed except floor 4 for every run, intended per D121); R2: 1 major (fixed); R3: clean. Left: 2 optional perf nits (`_flip_gives_check` early return, shared probe in the AI) |
+
+---|--------|
+| E1 | done, verified by PM: unit 529/529 |
+| E2 | done, verified by PM: unit 556/556 |
+| R1 | done: tests/unit/run 200/200 |
+| A1 | done (loop 1), verified by PM: GUT 677/677, sim seed 1 PASS (22 Medieval runs, 57 matches vs medieval) |
+| U1 | done (loop 1), verified by PM (same run); screenshots checked |
+| V1 | round 1: 0 blockers, 2 majors (escape vs Cat respawn D124, Jester-flip check D126), 4 minors; loop 2 in progress |
+
+---
+
 # Feature plan — Piece Pool MVP start screen + Pawn Horde, 2026-12-04
 
 Source: Miro board "Piece Pool MVP" (inlined in the brief). Spec: [specs/piece-type-select.md](specs/piece-type-select.md). Decisions D89–D100 in [DECISIONS.md](DECISIONS.md).

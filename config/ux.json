@@ -10,7 +10,8 @@
 		"reduced_motion": false,
 		"screen_shake": true,
 		"window_mode": "fullscreen",
-		"large_text": false
+		"large_text": false,
+		"piece_hints": true
 	},
 	"start_select": {
 		"tiles_per_row": 4

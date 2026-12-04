@@ -66,7 +66,7 @@ func _offer(card: CardData, index: int) -> VBoxContainer:
 	A11y.ring_on_focus(holder, view)
 	column.add_child(holder)
 	# Under the card: its key, then what it does (the card already shows its name).
-	var what := "Moves any one piece" if card.type == "move" else "Moves one %s" % card.type
+	var what := "Moves any one piece" if card.type == "move" else "Moves one %s" % Ui.piece_name(card.type).to_lower()
 	var key_line := Ui.hbox(Metrics.S)
 	key_line.alignment = BoxContainer.ALIGNMENT_CENTER
 	key_line.add_child(Ui.key_cap(str(index + 1)))

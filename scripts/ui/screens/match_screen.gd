@@ -4,7 +4,8 @@ extends Control
 ## MatchView builds the widgets and refreshes them from the game; MatchFx animates
 ## the events; MatchOverPanel is the result modal.
 ## Card-first: card -> piece -> target. Piece-first: piece -> target (cheapest card is used).
-## A Scout moves no piece: picking it plays it at once.
+## A Scout or a Sap moves no piece: picking it plays it at once. A Mark is card ->
+## enemy target (D114, D116).
 
 const PLAYER := ChessMatch.PLAYER
 const OPPONENT := ChessMatch.OPPONENT
@@ -177,11 +178,19 @@ func press_card(card_index: int) -> void:
 		Feel.shake(_card_views[card_index])
 		_view.set_hint(reason, Palette.OXBLOOD_INK, "Not playable")
 		return
-	if game.hand(PLAYER)[card_index].is_reveal():
+	var card: CardData = game.hand(PLAYER)[card_index]
+	if card.is_reveal():
 		_play_reveal(card_index)
+		return
+	if MatchUiLogic.plays_at_once(card):
+		_play_effect(card_index, ChessMatch.NO_TARGET)
 		return
 	Sfx.play("card_select")
 	_selected_card = card_index
+	if MatchUiLogic.needs_target(card):
+		_selected_from = NO_SQUARE
+		_show_selection()
+		return
 	var pieces := game.pieces_for_card(card_index)
 	if _selected_from == NO_SQUARE or game.targets(card_index, _selected_from).is_empty():
 		_selected_from = pieces[0] if pieces.size() == 1 else NO_SQUARE
@@ -200,6 +209,9 @@ func press_square(square: Vector2i) -> void:
 			Feel.shake(_view.escape_box)
 		return
 	if not _can_act():
+		return
+	if _is_mark_selected():
+		_press_mark_target(square)
 		return
 	if _selected_from != NO_SQUARE and _targets.has(square):
 		_play_selected(square)
@@ -221,6 +233,27 @@ func press_square(square: Vector2i) -> void:
 		Sfx.play("piece_pickup")
 	_selected_from = square
 	_show_selection()
+
+
+## A Mark card is selected: the board waits for its target (D114).
+func _is_mark_selected() -> bool:
+	return _selected_card >= 0 and _selected_card < game.hand(PLAYER).size() and MatchUiLogic.needs_target(game.hand(PLAYER)[_selected_card])
+
+
+## With a Mark selected: a highlighted enemy piece is marked; any other piece
+## refuses with the reason; an empty square drops the selection.
+func _press_mark_target(square: Vector2i) -> void:
+	if _targets.has(square):
+		_play_effect(_selected_card, square)
+		return
+	var piece := game.piece_at(square)
+	if piece == null:
+		_cancel()
+		return
+	var reason := "Mark only works on enemy pieces"
+	if piece.side != PLAYER:
+		reason = "This piece is already marked" if piece.marked else "%s can't be captured, so it can't be marked" % Ui.piece_name(piece.type)
+	_refuse(square, reason)
 
 
 func _start() -> void:
@@ -248,8 +281,8 @@ func _sync_hand() -> void:
 		var view := CardView.create(hand[card_index])
 		view.is_playable = is_my_turn and game.is_card_playable(card_index)
 		view.key_hint = _card_key(card_index)
-		# A Scout plays on the press itself: there is nothing to drop it on.
-		view.drag_payload = null if hand[card_index].is_reveal() else {"card_index": card_index}
+		# A Scout or a Sap plays on the press itself: there is nothing to drop it on.
+		view.drag_payload = null if MatchUiLogic.plays_at_once(hand[card_index]) else {"card_index": card_index}
 		view.pressed.connect(press_card.bind(card_index))
 		view.drag_started.connect(_on_card_drag_started.bind(card_index))
 		if not shown_uids.has(hand[card_index].uid):
@@ -302,6 +335,11 @@ func _show_marks() -> void:
 	if not _view.is_player_turn():
 		_view.board.clear_highlights()
 		return
+	if _is_mark_selected():
+		_targets = game.effect_targets(_selected_card)
+		_view.board.set_highlights([], [], _targets)
+		_view.set_hint("%s. Click a highlighted enemy piece; Esc cancels." % Ui.effect_desc(game.hand(PLAYER)[_selected_card]), Palette.IVORY_SOFT, "Mark")
+		return
 	if _selected_card >= 0:
 		var pieces := game.pieces_for_card(_selected_card)
 		if _selected_from == NO_SQUARE:
@@ -319,8 +357,9 @@ func _show_marks() -> void:
 	_view.board.set_highlights(MatchUiLogic.movable_pieces(game), [], [])
 	if not game.legal_plays(PLAYER).is_empty():
 		return
-	if MatchUiLogic.playable_reveal(game) != -1:
-		_view.set_hint(_scout_only_hint(), Palette.IVORY_SOFT, "Nothing to move")
+	var non_moves := MatchUiLogic.playable_non_moves(game)
+	if not non_moves.is_empty():
+		_view.set_hint(_non_move_hint(non_moves), Palette.IVORY_SOFT, "Nothing to move")
 	else:
 		_view.set_hint(_stuck_hint(), Palette.IVORY_SOFT, "Nothing to play")
 
@@ -352,10 +391,14 @@ func _stuck_hint() -> String:
 	return "Nothing in your hand can move. Redraw for a new hand, or end your turn."
 
 
-## No card in hand moves a piece, but a Scout can still be played.
-func _scout_only_hint() -> String:
+## No card in hand moves a piece, but a Scout, Mark or Sap can still be played
+## (`types`, from MatchUiLogic.playable_non_moves).
+func _non_move_hint(types: Array[String]) -> String:
 	var redraw := "redraw for a new hand, " if game.can_redraw() and _view.redraw_helps() else ""
-	return "No card in your hand can move a piece. Play Scout to reveal hidden cards, %sor end your turn." % redraw
+	var play := "Play Scout to reveal hidden cards"
+	if not (types.size() == 1 and types[0] == "scout"):
+		play = "Play %s" % " or ".join(types.map(func(type: String) -> String: return String(GameConfig.data("cards")[type]["name"])))
+	return "No card in your hand can move a piece. %s, %sor end your turn." % [play, redraw]
 
 
 ## Fire pieces ignite on their first move (D24): say so before it happens.
@@ -466,6 +509,21 @@ func _play_reveal(card_index: int) -> void:
 	_selected_from = NO_SQUARE
 	_show_busy()
 	await _run(game.reveal(card_index))
+
+
+## Mark (on `target`) or Sap (NO_TARGET): the card flies to the marked piece, or
+## to the opponent's energy for a Sap, and its effect plays out there (D116).
+func _play_effect(card_index: int, target: Vector2i) -> void:
+	var view := _card_views[card_index]
+	var to := _view.opponent_energy.get_global_rect().get_center()
+	if target != ChessMatch.NO_TARGET:
+		to = _view.board.get_global_transform() * _view.board.square_centre(target)
+	_fx.fly_card(view, to)
+	_take_from_hand(view)
+	_selected_card = -1
+	_selected_from = NO_SQUARE
+	_show_busy()
+	await _run(game.play_effect(card_index, target))
 
 
 ## The played card leaves the hand at once (its ghost flies to the piece) and the

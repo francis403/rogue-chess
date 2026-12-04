@@ -270,9 +270,9 @@ func test_start_screens_fit_the_window_with_large_text() -> void:
 				assert_true(await ui.wait_screen(step))
 				await ui.frames(3)
 				var context := "%s, unlocked %s, large text %s" % [step, is_unlocked, is_large]
-				ui.press_key(KEY_4)  # a filler: the longest refusal in the status line
+				ui.press_key(KEY_4)  # Communist / a filler: the longest refusals in the status line
 				await ui.frames(3)
-				assert_string_contains(ui.screen()._status.text, "locked", "the refusal is shown (%s)" % context)
+				assert_string_contains(ui.screen()._status.text, "coming soon" if step == "POOL_SELECT" else "locked", "the refusal is shown (%s)" % context)
 				var tiles: Array = ui.select_tiles()
 				assert_eq(tiles.size(), 4)
 				for tile: Control in tiles:

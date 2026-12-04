@@ -209,6 +209,7 @@ func _draw() -> void:
 	if show_cost:
 		_draw_cost(rect.position + Vector2.ONE * COIN_CENTRE * _scale(), _scale())
 	_draw_ribbon(rect)
+	_draw_effect_tag(rect)
 	if card.is_rare():
 		_draw_rare_mark(rect.position + Vector2(rect.size.x / 2.0, rect.size.y - 7 * _scale()))
 	if key_hint != "":
@@ -260,6 +261,9 @@ func _draw_glyph(centre: Vector2, radius: float) -> void:
 		return
 	if card.is_reveal():
 		_draw_eye(centre, radius, ink)
+		return
+	if PieceArt.is_drawn(card.type):
+		PieceArt.draw(self, card.type, centre, radius * 0.6, ink, Palette.WALNUT_INSET)
 		return
 	var font := UiFonts.symbols()
 	var font_size := int(radius * 1.4)
@@ -366,6 +370,33 @@ func _ribbon_rect(rect: Rect2) -> Rect2:
 	if ribbon.position.x < rect.position.x + coin_right:
 		ribbon.position = rect.position + Vector2(RIBBON_EDGE, COIN_CENTRE + COIN_RADIUS + 2.0) * scale_factor
 	return ribbon
+
+
+## Mark and Sap (D114, D123): their number on a felt tag at the top right, where
+## an upgrade ribbon would go (they are match-only cards and never upgraded):
+## "+2" points for a Mark, "−1" enemy energy for a Sap. The full text is the tooltip.
+func _draw_effect_tag(rect: Rect2) -> void:
+	var text := effect_tag(card)
+	if text == "" or card.upgrade != "":
+		return
+	var font := UiFonts.numbers()
+	var font_size := _ribbon_font_size()
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + RIBBON_PAD * 2.0
+	var tag := Rect2(rect.position + Vector2(rect.size.x - width - RIBBON_EDGE * _scale(), 9 * _scale()), Vector2(width, font_size + 5))
+	draw_style_box(UiTheme.shared_box(Palette.FELT if is_playable else Color(Palette.FELT, 0.45), Color.TRANSPARENT, 3, 0), tag)
+	draw_string(font, Vector2(tag.position.x + RIBBON_PAD, tag.get_center().y + font.get_ascent(font_size) * 0.4), text,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Palette.BRASS_INK)
+
+
+## The effect card's number as shown on its tag ("" for other cards).
+static func effect_tag(card_data: CardData) -> String:
+	var entry: Dictionary = GameConfig.data("cards")[card_data.type]
+	match card_data.effect():
+		"mark":
+			return "+%d" % int(entry["bonus"])
+		"sap":
+			return "−%d" % int(entry["amount"])
+	return ""
 
 
 func _ribbon_text() -> String:

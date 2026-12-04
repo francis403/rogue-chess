@@ -143,3 +143,48 @@ func _check_credits(game: ChessMatch, action: Callable) -> int:
 		checked += 1
 	assert_eq([game.score(ChessMatch.PLAYER) - before[0], game.score(ChessMatch.OPPONENT) - before[1]], credited, "points add up to the score change")
 	return checked
+
+
+# --- Medieval events (D102–D123) -----------------------------------------------------
+
+func test_start_bonus_names_the_rock_owner() -> void:
+	var per_rock := EventText.rock_bonus()
+	assert_eq(EventText.describe({"type": "start_bonus", "side": 0, "points": per_rock, "total": per_rock, "source": "rock"}, NAMES),
+		"You start with +%d (Rex's Rock)" % per_rock)
+	assert_eq(EventText.describe({"type": "start_bonus", "side": 1, "points": per_rock * 2, "total": per_rock * 2, "source": "rock"}, NAMES),
+		"Rex starts with +%d (your Rocks)" % (per_rock * 2))
+
+
+func test_jester_flip_respawn_mark_and_sap() -> void:
+	assert_eq(EventText.describe({"type": "jester_flip", "side": 1, "uid": 3, "square": Vector2i(1, 5), "form": "bishop"}, NAMES),
+		"Jester on b6 turns into a bishop")
+	assert_eq(EventText.describe({"type": "respawn", "side": 0, "uid": 4, "from": Vector2i(3, 3), "square": Vector2i(3, 0), "lives_left": 1}, NAMES),
+		"Cat lands back on d1 (1 life left)")
+	assert_eq(EventText.describe({"type": "mark", "side": 0, "uid": 9, "square": Vector2i(4, 5), "bonus": 2}, NAMES),
+		"You marked the piece on e6 (+2 when captured)")
+	assert_eq(EventText.describe({"type": "sap", "side": 1, "target_side": 0, "amount": 1, "penalty": 2}, NAMES),
+		"Rex sapped you: −2 energy next turn")
+	assert_eq(EventText.describe({"type": "sap", "side": 0, "target_side": 1, "amount": 1, "penalty": 1}, NAMES),
+		"You sapped Rex: −1 energy next turn")
+
+
+func test_energy_line_names_escape_and_sap_cuts() -> void:
+	assert_eq(EventText.describe({"type": "energy", "side": 1, "energy": 2, "escape_penalty": 0, "sap_penalty": 1}, NAMES),
+		"Rex starts with 2 energy (−1 from Sap)")
+	assert_eq(EventText.describe({"type": "energy", "side": 0, "energy": 1, "escape_penalty": 1, "sap_penalty": 1}, NAMES),
+		"You start with 1 energy (−1 from escapes, −1 from Sap)")
+	assert_eq(EventText.describe({"type": "energy", "side": 0, "energy": 3, "escape_penalty": 0, "sap_penalty": 0}, NAMES), "")
+
+
+func test_every_new_engine_event_has_text() -> void:
+	# A real match: a Rock on each side (start bonuses), then Sap and Mark.
+	var game := H.make([H.piece("king", Vector2i(0, 0)), H.piece("rock", Vector2i(1, 0)), H.piece("jester", Vector2i(2, 0))],
+		[H.piece("king", Vector2i(5, 5)), H.piece("rock", Vector2i(4, 5))], ["mark", "sap", "move", "move", "move"])
+	var events: Array[Dictionary] = game.initial_events()
+	events.append_array(game.play_effect(H.card_index(game, "sap")))
+	events.append_array(game.play_effect(H.card_index(game, "mark"), Vector2i(5, 5)))
+	for type in ["start_bonus", "sap", "mark"]:
+		var found := H.events_of(events, type)
+		assert_false(found.is_empty(), "%s happened" % type)
+		for event in found:
+			assert_ne(EventText.describe(event, NAMES), "", "%s has a log line" % type)

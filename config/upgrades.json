@@ -8,6 +8,8 @@
 	"range":  { "price": 2, "amount": 1, "name": "Range +1", "desc": "Moves 1 square further (no effect on rook/bishop/queen)" },
 	"deploy": { "price": 2, "amount": 1, "name": "Deploy -1", "desc": "Costs 1 less to pick; capture value unchanged" },
 	"shield": { "price": 4, "name": "Shield", "desc": "Blocks the first capture attempt, then is gone for good" },
-	"guaranteed": { "price": 3, "name": "Called Up", "desc": "Always in your deploy pool", "shop_only": true, "not_for": ["pawn"] }
+	"guaranteed": { "price": 3, "name": "Called Up", "desc": "Always in your deploy pool", "shop_only": true, "not_for": ["pawn"] },
+	"extra_mark": { "price": 3, "name": "+1 Mark card", "desc": "Deploying it adds 1 more Mark card", "shop_only": true, "only_for": ["bounty_hunter"], "extra_cards": 1 },
+	"extra_sap":  { "price": 3, "name": "+1 Sap card", "desc": "Deploying it adds 1 more Sap card", "shop_only": true, "only_for": ["sapper"], "extra_cards": 1 }
   }
 }

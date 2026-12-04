@@ -125,6 +125,26 @@ static func piece_name(piece_type: String) -> String:
 	return piece_type.capitalize()
 
 
+## A piece type's rules text (`pieces.json: desc`; the classic pieces have none).
+static func piece_desc(piece_type: String) -> String:
+	return String(GameConfig.data("pieces").get(piece_type, {}).get("desc", ""))
+
+
+## The hover text for a piece type: its name and rules text, or "" when it has
+## none or the player turned piece hints off in Settings (D127).
+static func piece_hint(piece_type: String) -> String:
+	if not Settings.piece_hints() or piece_desc(piece_type) == "":
+		return ""
+	return "%s\n%s" % [piece_name(piece_type), piece_desc(piece_type)]
+
+
+## An effect card's rules text (`cards.json: desc` with its number, D114, D123).
+static func effect_desc(card: CardData) -> String:
+	var entry: Dictionary = GameConfig.data("cards")[card.type]
+	var amount: int = int(entry["bonus"]) if card.effect() == "mark" else int(entry.get("amount", 0))
+	return String(entry["desc"]) % amount
+
+
 static func upgrade_name(kind: String, upgrade_id: String) -> String:
 	if upgrade_id == "":
 		return ""
@@ -162,17 +182,23 @@ static func piece_tooltip(data: PieceData) -> String:
 	var text := "%s · deploy %d · worth %d" % [piece_name(data.type), data.deploy_cost(), data.value()]
 	if data.piece_set != "standard":
 		text = "%s %s" % [piece_set_name(data.piece_set), text]
+	if piece_hint(data.type) != "":
+		text += "\n" + piece_desc(data.type)
 	if data.upgrade != "":
 		text += "\n%s: %s" % [upgrade_name("piece", data.upgrade), upgrade_desc("piece", data.upgrade)]
 	return text
 
 
 static func card_tooltip(card: CardData) -> String:
-	var what := "Move one %s" % card.type
+	var what := "Move one %s" % piece_name(card.type).to_lower()
 	if card.type == "move":
 		what = "Move any one piece (the only way to move your king)"
 	elif card.is_reveal():
 		what = "%s. Plays at once: no piece moves" % (String(GameConfig.data("cards")[card.type]["desc"]) % card.reveal_amount())
+	elif card.effect() == "mark":
+		what = "%s. Pick the card, then click a highlighted enemy piece" % effect_desc(card)
+	elif card.effect() == "sap":
+		what = "%s. Plays at once: no piece moves" % effect_desc(card)
 	var text := "%s · cost %d\n%s" % [card.display_name(), card.cost(), what]
 	if card.upgrade != "":
 		text += "\n%s: %s" % [upgrade_name("card", card.upgrade), upgrade_desc("card", card.upgrade)]

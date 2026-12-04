@@ -59,6 +59,11 @@ static func bonus_note(parts: Array[Dictionary]) -> String:
 	return ", incl. %s" % ", ".join(parts.map(func(part: Dictionary) -> String: return "+%d %s" % [part["points"], Ui.artifact_name(part["id"])]))
 
 
+## Points one Rock gives the other side at match start (D105).
+static func rock_bonus() -> int:
+	return int(GameConfig.data("pieces")["rock"].get("opponent_start_score", 0))
+
+
 ## names: [player name, opponent name]; artifacts: [player's ids, opponent's ids]
 ## (names the artifact points in a capture line).
 static func describe(event: Dictionary, names: Array, artifacts: Array = [[], []]) -> String:
@@ -102,9 +107,29 @@ static func describe(event: Dictionary, names: Array, artifacts: Array = [[], []
 		"escape_declined":
 			return "%s stayed in check" % who
 		"energy":
+			var cuts: Array[String] = []
 			if int(event.get("escape_penalty", 0)) > 0:
-				return "%s starts with %d energy (−%d from escapes)" % [who, event["energy"], event["escape_penalty"]]
-			return ""
+				cuts.append("−%d from escapes" % event["escape_penalty"])
+			if int(event.get("sap_penalty", 0)) > 0:
+				cuts.append("−%d from Sap" % event["sap_penalty"])
+			if cuts.is_empty():
+				return ""
+			return "%s start%s with %d energy (%s)" % [who, "" if int(event["side"]) == 0 else "s", event["energy"], ", ".join(cuts)]
+		"start_bonus":
+			var owner: String = names[1 - int(event["side"])]
+			var rocks := "your Rock" if int(event["side"]) == 1 else "%s's Rock" % owner
+			return "%s start%s with +%d (%s%s)" % [who, "" if int(event["side"]) == 0 else "s", event["points"], rocks,
+				"s" if int(event["points"]) > rock_bonus() else ""]
+		"jester_flip":
+			return "Jester on %s turns into a %s" % [square_name(event["square"]), Ui.piece_name(event["form"]).to_lower()]
+		"respawn":
+			var lives: int = event["lives_left"]
+			return "Cat lands back on %s (%d li%s left)" % [square_name(event["square"]), lives, "fe" if lives == 1 else "ves"]
+		"mark":
+			return "%s marked the piece on %s (+%d when captured)" % [who, square_name(event["square"]), event["bonus"]]
+		"sap":
+			var target_name: String = names[int(event["target_side"])]
+			return "%s sapped %s: −%d energy next turn" % [who, "you" if int(event["target_side"]) == 0 else target_name, event["penalty"]]
 		"match_over":
 			return "Match over — you win" if int(event["winner"]) == 0 else "Match over — %s wins" % names[1]
 	return ""

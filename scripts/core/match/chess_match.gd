@@ -5,6 +5,8 @@ extends RefCounted
 
 const PLAYER := 0
 const OPPONENT := 1
+## Target of an effect play that needs none (Sap, D116).
+const NO_TARGET := Vector2i(-1, -1)
 
 var _rng := RandomNumberGenerator.new()
 var _board: MatchBoard
@@ -24,6 +26,7 @@ var _player_pieces_moved: Array[int] = []
 var _pending_escape_side: int = -1
 var _escape_squares: Array[Vector2i] = []
 var _escape_penalty: Array[int] = [0, 0]
+var _sap_penalty: Array[int] = [0, 0]
 var _opponent_hidden_base: int = 0
 var _hidden_uids: Array[int] = []
 
@@ -45,8 +48,9 @@ func _init(setup: Dictionary = {}) -> void:
 		_place_random_holes()
 	_first_side = PLAYER if bool(_config("player_moves_first")) else OPPONENT
 	_current = _first_side
+	_initial_events = _apply_start_bonuses()
 	# The opponent holds its next hand during the player's turn, so it draws now.
-	_initial_events = _draw(OPPONENT)
+	_initial_events.append_array(_draw(OPPONENT))
 	_initial_events.append_array(_start_turn())
 
 
@@ -57,6 +61,11 @@ func initial_events() -> Array[Dictionary]:
 
 func current_side() -> int:
 	return _current
+
+
+## The side that moves first each round (`match.json: player_moves_first`, D2).
+func first_side() -> int:
+	return _first_side
 
 
 func current_round() -> int:
@@ -161,6 +170,23 @@ func escape_penalty(side: int) -> int:
 	return _escape_penalty[side]
 
 
+## Energy that will be taken off `side`'s next turn by Sap cards played on it (D123).
+func sap_penalty(side: int) -> int:
+	return _sap_penalty[side]
+
+
+## D108: the top card of `side`'s draw pile while `side` has a Seer on the
+## board, else null (also null while the draw pile is empty). Read only.
+func next_draw(side: int) -> CardData:
+	var pile := _sides[side].draw_pile
+	if pile.is_empty():
+		return null
+	for piece in _board.pieces(side):
+		if piece.type == "seer":
+			return pile.back()
+	return null
+
+
 ## True if an enemy piece could capture `side`'s king with its normal movement.
 func in_check(side: int) -> bool:
 	var king := _find_king(_board, side)
@@ -214,8 +240,38 @@ func legal_plays(side: int) -> Array[Dictionary]:
 	return plays
 
 
+## Every affordable effect play for `side` right now (D116): one
+## {"card_index", "target": Vector2i} per Mark target, one
+## {"card_index", "target": NO_TARGET} per Sap. Empty when it is not that
+## side's turn, an escape is pending or the match is over.
+func effect_plays(side: int) -> Array[Dictionary]:
+	var plays: Array[Dictionary] = []
+	if _is_over or side != _current or _pending_escape_side != -1:
+		return plays
+	var hand_cards := _sides[side].hand
+	for card_index in hand_cards.size():
+		var card := hand_cards[card_index]
+		if not card.is_effect() or card.cost() > _sides[side].energy:
+			continue
+		for target in _effect_targets_of(card, side):
+			plays.append({"card_index": card_index, "target": target})
+	return plays
+
+
+## Squares the current side may Mark with this card now (D114); empty if the
+## card is not a Mark or is unaffordable.
+func effect_targets(card_index: int) -> Array[Vector2i]:
+	var result_squares: Array[Vector2i] = []
+	for play_entry in effect_plays(_current):
+		if play_entry["card_index"] == card_index and play_entry["target"] != NO_TARGET:
+			result_squares.append(play_entry["target"])
+	return result_squares
+
+
 func is_card_playable(card_index: int) -> bool:
 	var hand_cards := _sides[_current].hand
+	if card_index >= 0 and card_index < hand_cards.size() and hand_cards[card_index].is_effect():
+		return effect_plays(_current).any(func(play_entry: Dictionary) -> bool: return play_entry["card_index"] == card_index)
 	if card_index >= 0 and card_index < hand_cards.size() and hand_cards[card_index].is_reveal():
 		return can_reveal(card_index)
 	return not pieces_for_card(card_index).is_empty()
@@ -248,12 +304,13 @@ func targets(card_index: int, from: Vector2i) -> Array[Vector2i]:
 	return MoveGenerator.moves(_board, piece)
 
 
-## D8: only when no card in hand is playable and redraw is affordable.
-## Redraw discards the whole hand, Hold cards included, so dead Hold cards can't lock it.
+## D8: only when no card in hand is playable (no move play and no effect
+## play, D116) and redraw is affordable. Redraw discards the whole hand, Hold
+## cards included, so dead Hold cards can't lock it.
 func can_redraw() -> bool:
 	if _is_over or _pending_escape_side != -1 or _sides[_current].energy < int(_config("redraw_cost")):
 		return false
-	return legal_plays(_current).is_empty()
+	return legal_plays(_current).is_empty() and effect_plays(_current).is_empty()
 
 
 func play(card_index: int, from: Vector2i, to: Vector2i) -> Array[Dictionary]:
@@ -272,6 +329,33 @@ func play(card_index: int, from: Vector2i, to: Vector2i) -> Array[Dictionary]:
 	_resolve_move(from, to, events)
 	if not _is_over:
 		_offer_escape_if_check(events)
+	return events
+
+
+## Plays an effect card (D116): Mark on the enemy piece at `target` (D114),
+## or Sap with NO_TARGET (D123). Moves no piece.
+func play_effect(card_index: int, target: Vector2i = NO_TARGET) -> Array[Dictionary]:
+	var error := _effect_error(card_index, target)
+	if error != "":
+		return [_error_event(error)]
+	var side_state := _sides[_current]
+	var card: CardData = side_state.hand[card_index]
+	side_state.hand.remove_at(card_index)
+	side_state.discard.append(card)
+	side_state.energy -= card.cost()
+	var events: Array[Dictionary] = [{
+		"type": "card_played", "side": _current, "card_index": card_index, "card_uid": card.uid,
+		"card_type": card.type, "cost": card.cost(), "energy": side_state.energy,
+	}]
+	if card.effect() == "mark":
+		var piece := _board.piece_at(target)
+		piece.marked = true
+		events.append({"type": "mark", "side": _current, "uid": piece.uid, "square": target, "bonus": piece.mark_bonus()})
+	else:
+		var enemy := 1 - _current
+		var amount := int(GameConfig.data("cards")[card.type]["amount"])
+		_sap_penalty[enemy] += amount
+		events.append({"type": "sap", "side": _current, "target_side": enemy, "amount": amount, "penalty": _sap_penalty[enemy]})
 	return events
 
 
@@ -401,15 +485,18 @@ func clone() -> ChessMatch:
 	copy._pending_escape_side = _pending_escape_side
 	copy._escape_squares = _escape_squares.duplicate()
 	copy._escape_penalty = _escape_penalty.duplicate()
+	copy._sap_penalty = _sap_penalty.duplicate()
 	copy._opponent_hidden_base = _opponent_hidden_base
 	copy._hidden_uids = _hidden_uids.duplicate()
 	return copy
 
 
+## Places the roster, then shuffles the deck plus the cards the placed pieces
+## add (D113) into the draw pile. The setup's deck is never changed.
 func _add_side(side: int, side_setup: Dictionary) -> void:
 	var side_state := MatchSide.new(side, side_setup.get("artifacts", []))
-	side_state.build_draw_pile(side_setup.get("deck", []), int(_config("hand_size")), _rng)
 	_sides.append(side_state)
+	var deck: Array = side_setup.get("deck", []).duplicate()
 	for entry: Dictionary in side_setup.get("roster", []):
 		var square: Vector2i = entry["square"]
 		var is_free := _board.in_bounds(square) and _board.piece_at(square) == null
@@ -418,9 +505,29 @@ func _add_side(side: int, side_setup: Dictionary) -> void:
 			continue
 		var data: PieceData = entry["piece"]
 		var uid := _board.pieces(PLAYER).size() + _board.pieces(OPPONENT).size() + 1
-		_board.place(MatchPiece.new(uid, side, data.copy()), square)
+		var piece := MatchPiece.new(uid, side, data.copy())
+		_board.place(piece, square)
+		piece.start_square = square
+		deck.append_array(_added_cards(data))
 		if side == PLAYER:
 			_player_pieces_used.append(data.uid)
+	side_state.build_draw_pile(deck, int(_config("hand_size")), _rng)
+
+
+## D113: `adds_card_count` cards of the piece type's `adds_card` (Bounty
+## Hunter: Mark, Sapper: Sap) plus its upgrade's `extra_cards` (M10).
+func _added_cards(data: PieceData) -> Array[CardData]:
+	var cards: Array[CardData] = []
+	var piece_config: Dictionary = GameConfig.data("pieces").get(data.type, {})
+	var card_type := String(piece_config.get("adds_card", ""))
+	if card_type == "":
+		return cards
+	var count := int(piece_config.get("adds_card_count", 0))
+	if data.upgrade != "":
+		count += int(GameConfig.data("upgrades")["piece"][data.upgrade].get("extra_cards", 0))
+	for _i in count:
+		cards.append(CardData.new(card_type))
+	return cards
 
 
 ## D28: min..max holes on random squares of the middle ranks, between both sides'
@@ -449,19 +556,65 @@ func _place_random_holes() -> void:
 			_board.add_hole(square)
 
 
+## D105: every piece with `opponent_start_score` (Rock) credits the other side
+## before the first turn; one start_bonus event per credited side. The win
+## check stays after moves (D13).
+func _apply_start_bonuses() -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	for side in [PLAYER, OPPONENT]:
+		var points := 0
+		for piece in _board.pieces(1 - side):
+			points += piece.opponent_start_score()
+		if points <= 0:
+			continue
+		_sides[side].score += points
+		events.append({"type": "start_bonus", "side": side, "points": points, "total": _sides[side].score, "source": "rock"})
+	return events
+
+
+## Order: turn_start, energy, jester_flip (D102), the check a flipped Jester
+## may give (D126), the draw, then the D14 check (which so sees the flipped forms). Escape (D59) and Sap (D123) penalties
+## come off this turn's energy (floor 0), then clear.
 func _start_turn() -> Array[Dictionary]:
 	var side_state := _sides[_current]
 	var penalty := _escape_penalty[_current]
+	var sap := _sap_penalty[_current]
 	_escape_penalty[_current] = 0
-	side_state.energy = maxi(max_energy(_current) - penalty, 0)
+	_sap_penalty[_current] = 0
+	side_state.energy = maxi(max_energy(_current) - penalty - sap, 0)
 	var events: Array[Dictionary] = [
 		{"type": "turn_start", "side": _current, "round": _round, "escape_penalty": penalty},
-		{"type": "energy", "side": _current, "energy": side_state.energy, "escape_penalty": penalty},
+		{"type": "energy", "side": _current, "energy": side_state.energy, "escape_penalty": penalty, "sap_penalty": sap},
 	]
+	if _flip_gives_check(_flip_jesters(events)):
+		_offer_escape_if_check(events)
 	events.append_array(_draw(_current))
 	if not has_any_piece_move(_current):
 		_end_match(1 - _current, "no_moves", events)
 	return events
+
+
+## D102: from round 2 on, each Jester of the side starting its turn switches
+## form (every side's first turn is in round 1, so a Jester starts as forms[0]).
+## Returns the squares of the Jesters that flipped.
+func _flip_jesters(events: Array[Dictionary]) -> Array[Vector2i]:
+	var flipped: Array[Vector2i] = []
+	if _round <= 1:
+		return flipped
+	for piece in _board.pieces(_current):
+		if piece.switch_form():
+			flipped.append(piece.square)
+			events.append({"type": "jester_flip", "side": _current, "uid": piece.uid, "square": piece.square, "form": piece.form})
+	return flipped
+
+
+## D126: true if one of the just-flipped Jesters (on `flipped`) could capture
+## the enemy king. Other attackers never trigger a turn-start check.
+func _flip_gives_check(flipped: Array[Vector2i]) -> bool:
+	var king := _find_king(_board, 1 - _current)
+	if king == null:
+		return false
+	return _checkers(_board, king).any(func(square: Vector2i) -> bool: return flipped.has(square))
 
 
 ## Draws `side` up to the hand size. When the opponent draws, its new hand
@@ -502,7 +655,8 @@ func _end_by_turn_limit(events: Array[Dictionary]) -> void:
 
 
 ## Moves the piece on `from` (a card play or an escape) and resolves shield,
-## capture, explosion, ignite, promotion and the win check for its side.
+## capture, explosion, Cat respawns (D111), ignite, promotion and the win
+## check for its side.
 func _resolve_move(from: Vector2i, to: Vector2i, events: Array[Dictionary]) -> void:
 	var mover := _board.piece_at(from)
 	var side := mover.side
@@ -520,15 +674,19 @@ func _resolve_move(from: Vector2i, to: Vector2i, events: Array[Dictionary]) -> v
 	})
 	if target != null:
 		_credit_capture(target, side, mover.capture_bonus(), "capture", events)
+		var victims: Array[MatchPiece] = [target]
 		if _sides[side].has_artifact("exploding"):
-			_explode(to, side, events)
+			victims.append_array(_explode(to, side, events))
+		for victim in victims:
+			_respawn_if_alive(victim, events)
 	_ignite_if_needed(mover, events)
 	_promote_if_needed(mover, events)
 	_check_winner(side, events)
 
 
-## D56-D60: after a card play, a checked enemy king may escape if it has a
-## safe square and its next-turn budget still covers the cost.
+## D56-D60: after a card play (or a Jester flip, D126), a checked enemy king may
+## escape if it has a safe square and its next-turn budget (minus pending Sap,
+## D123) still covers the cost.
 func _offer_escape_if_check(events: Array[Dictionary]) -> void:
 	var defender := 1 - _current
 	var king := _find_king(_board, defender)
@@ -537,7 +695,7 @@ func _offer_escape_if_check(events: Array[Dictionary]) -> void:
 	var checkers := _checkers(_board, king)
 	if checkers.is_empty():
 		return
-	var budget := max_energy(defender) - _escape_penalty[defender]
+	var budget := max_energy(defender) - _escape_penalty[defender] - _sap_penalty[defender]
 	var squares: Array[Vector2i] = []
 	if budget >= int(_config("check_escape_cost")):
 		squares = _safe_king_squares(king)
@@ -552,7 +710,8 @@ func _offer_escape_if_check(events: Array[Dictionary]) -> void:
 
 
 ## King destinations that actually move the king (no shielded piece there)
-## and where no enemy piece could capture it afterwards.
+## and where no enemy piece could capture it afterwards. A captured piece that
+## would respawn (Cat) counts as back on its start square (D124).
 func _safe_king_squares(king: MatchPiece) -> Array[Vector2i]:
 	var squares: Array[Vector2i] = []
 	for to in MoveGenerator.moves(_board, king):
@@ -560,8 +719,10 @@ func _safe_king_squares(king: MatchPiece) -> Array[Vector2i]:
 		if target != null and target.shield_active:
 			continue
 		var board := _board.copy()
-		board.remove(to)
+		var victim := board.remove(to)
 		board.move(king.square, to)
+		if victim != null and victim.lives_left > 1 and board.is_empty(victim.start_square):
+			board.place(victim, victim.start_square)
 		if _checkers(board, board.piece_at(to)).is_empty():
 			squares.append(to)
 	return squares
@@ -607,6 +768,37 @@ func _reveal_error(card_index: int) -> String:
 	return ""
 
 
+func _effect_error(card_index: int, target: Vector2i) -> String:
+	if _is_over:
+		return "match_over"
+	if _pending_escape_side != -1:
+		return "escape_pending"
+	var side_state := _sides[_current]
+	if card_index < 0 or card_index >= side_state.hand.size():
+		return "bad_card_index"
+	var card: CardData = side_state.hand[card_index]
+	if not card.is_effect():
+		return "wrong_card"
+	if card.cost() > side_state.energy:
+		return "not_enough_energy"
+	if not _effect_targets_of(card, _current).has(target):
+		return "bad_target"
+	return ""
+
+
+## Valid targets of an effect card for `side`: Mark (D114) an unmarked
+## capturable enemy piece (the king too, never a Rock); Sap only NO_TARGET.
+func _effect_targets_of(card: CardData, side: int) -> Array[Vector2i]:
+	var squares: Array[Vector2i] = []
+	if card.effect() != "mark":
+		squares.append(NO_TARGET)
+		return squares
+	for piece in _board.pieces(1 - side):
+		if piece.is_capturable() and not piece.marked:
+			squares.append(piece.square)
+	return squares
+
+
 func _play_error(card_index: int, from: Vector2i, to: Vector2i) -> String:
 	if _is_over:
 		return "match_over"
@@ -637,11 +829,12 @@ func _card_can_move(card: CardData, piece: MatchPiece) -> bool:
 	return _card_fits(card, piece) and card.cost() <= _sides[piece.side].energy
 
 
-## Scores a removed piece for `credited_side` (+ both sides' Trophy Case, D27) and records it.
+## Scores a removed piece for `credited_side` (+ both sides' Trophy Case, D27,
+## + its Mark bonus, D114) and records it.
 ## cause: "capture", "explosion" or "burn_out" (the latter emits a burn_out event).
 func _credit_capture(victim: MatchPiece, credited_side: int, extra_points: int, cause: String, events: Array[Dictionary]) -> void:
 	var trophy := _sides[credited_side].artifact_amount("capture_bonus") + _sides[victim.side].artifact_amount("capture_bonus")
-	var points := victim.value() + extra_points + trophy
+	var points := victim.value() + extra_points + trophy + victim.mark_bonus()
 	# foresight's cost: a captured player piece is worth more to the opponent.
 	if victim.side == PLAYER:
 		points += _sides[PLAYER].artifact_amount("foresight", "penalty")
@@ -661,8 +854,10 @@ func _credit_capture(victim: MatchPiece, credited_side: int, extra_points: int, 
 		events.append({"type": "score", "side": credited_side, "points": points, "total": _sides[credited_side].score})
 
 
-## D29: the 8 squares around `center` explode; no chain reactions.
-func _explode(center: Vector2i, side: int, events: Array[Dictionary]) -> void:
+## D29: the 8 squares around `center` explode; no chain reactions. An
+## uncapturable piece (Rock) is skipped (D104). Returns the removed pieces.
+func _explode(center: Vector2i, side: int, events: Array[Dictionary]) -> Array[MatchPiece]:
+	var victims: Array[MatchPiece] = []
 	var blast: Array[Vector2i] = []
 	for offset in MoveGenerator.ALL_DIRECTIONS:
 		if _board.in_bounds(center + offset):
@@ -670,13 +865,31 @@ func _explode(center: Vector2i, side: int, events: Array[Dictionary]) -> void:
 	events.append({"type": "explosion", "side": side, "square": center, "squares": blast})
 	for square in blast:
 		var victim := _board.piece_at(square)
-		if victim == null:
+		if victim == null or not victim.is_capturable():
 			continue
 		if victim.shield_active:
 			_consume_shield(victim, "explosion", null, events)
 			continue
 		_board.remove(square)
 		_credit_capture(victim, 1 - victim.side, 0, "explosion", events)
+		victims.append(victim)
+	return victims
+
+
+## D110-D112: a captured piece with a life left goes back to its start square
+## if that square is empty once the whole capture (explosion included) resolved;
+## otherwise it stays lost. Called after the capture is credited. Burn-outs
+## never call it (D112).
+func _respawn_if_alive(victim: MatchPiece, events: Array[Dictionary]) -> void:
+	if victim.lives_left <= 1 or not _board.is_empty(victim.start_square):
+		return
+	var from := victim.square
+	victim.lives_left -= 1
+	_board.place(victim, victim.start_square)
+	events.append({
+		"type": "respawn", "side": victim.side, "uid": victim.uid, "from": from,
+		"square": victim.start_square, "lives_left": victim.lives_left,
+	})
 
 
 ## D20: the shield is used up; the attacker (if any) stays where it was.
@@ -733,6 +946,7 @@ func _check_winner(acting_side: int, events: Array[Dictionary]) -> void:
 
 func _end_match(winner: int, reason: String, events: Array[Dictionary]) -> void:
 	_is_over = true
+	_clear_pending_escape()
 	_result = {
 		"winner": winner,
 		"reason": reason,

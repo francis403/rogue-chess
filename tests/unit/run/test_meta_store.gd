@@ -26,7 +26,7 @@ func test_missing_file_gives_defaults() -> void:
 	assert_eq(meta.unlocked_piece_sets, ["standard"] as Array[String])
 	assert_eq(meta.unlocked_artifacts, [] as Array[String])
 	assert_false(meta.is_piece_set_unlocked("fire"))
-	assert_eq(meta.unlocked_piece_pool_options, ["default"] as Array[String])
+	assert_eq(meta.unlocked_piece_pool_options, ["default", "medieval"] as Array[String])
 	assert_true(meta.is_piece_pool_option_unlocked("default"))
 	assert_false(meta.is_piece_pool_option_unlocked("pawn_horde"))
 
@@ -76,12 +76,12 @@ func test_old_save_without_piece_pool_options_loads_the_defaults() -> void:
 	_write(JSON.stringify({"unlocked_piece_sets": ["standard", "fire"], "unlocked_artifacts": []}))
 	var meta := MetaStore.new(path)
 	assert_true(meta.is_piece_set_unlocked("fire"))
-	assert_eq(meta.unlocked_piece_pool_options, ["default"] as Array[String])
+	assert_eq(meta.unlocked_piece_pool_options, ["default", "medieval"] as Array[String])
 
 
 func test_unknown_piece_pool_option_ids_are_dropped() -> void:
 	_write(JSON.stringify({"unlocked_piece_pool_options": ["pawn_horde", "communist", 5, "pawn_horde"]}))
-	assert_eq(MetaStore.new(path).unlocked_piece_pool_options, ["default", "pawn_horde"] as Array[String])
+	assert_eq(MetaStore.new(path).unlocked_piece_pool_options, ["default", "medieval", "pawn_horde"] as Array[String])
 
 
 func test_unlock_random_artifact_until_all_unlocked() -> void:

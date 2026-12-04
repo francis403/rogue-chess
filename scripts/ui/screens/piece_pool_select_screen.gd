@@ -41,10 +41,15 @@ func _option_lines(option: Dictionary) -> Array[String]:
 	return ["Pawns start on %s" % RunSession.pawn_ranks_text(option["pawn_ranks"]), "Starting deck: %d cards" % option["deck_size"]]
 
 
-## The option's pieces, each with how many it holds under it.
+## The option's pieces, each with how many it holds under it: the classic
+## pieces in PIECE_ORDER, then any others (Medieval, D101) in collection order.
 func _option_tokens(collection: Array) -> HBoxContainer:
 	var row := _strip()
-	for piece_type in PIECE_ORDER:
+	var types: Array[String] = PIECE_ORDER.duplicate()
+	for piece_type: String in collection:
+		if not types.has(piece_type):
+			types.append(piece_type)
+	for piece_type in types:
 		var count := collection.count(piece_type)
 		if count > 0:
 			row.add_child(_token_cell(PieceData.new(piece_type), "×%d" % count))

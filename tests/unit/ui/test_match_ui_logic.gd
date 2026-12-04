@@ -113,3 +113,52 @@ func test_unplayable_reason_for_energy_and_move_cards() -> void:
 func test_escape_cost_comes_from_config() -> void:
 	assert_eq(MatchUiLogic.escape_cost(), int(GameConfig.value("match", "check_escape_cost")))
 	assert_gt(MatchUiLogic.escape_cost(), 0)
+
+
+# --- Mark and Sap (D114, D116, D123) ------------------------------------------------
+
+func _effect_game(deck: Array) -> ChessMatch:
+	return H.make([H.piece("king", Vector2i(0, 0))], [H.piece("king", Vector2i(5, 5)), H.piece("rock", Vector2i(4, 5))], deck)
+
+
+func test_playable_non_moves_lists_mark_and_sap_once_and_counts_as_a_play() -> void:
+	var game := _effect_game(["mark", "sap", "sap", "pawn", "pawn"])
+	assert_eq(game.legal_plays(P), [] as Array[Dictionary], "no Move card: nothing moves")
+	var types := MatchUiLogic.playable_non_moves(game)
+	types.sort()
+	assert_eq(types, ["mark", "sap"] as Array[String], "each once, in hand order")
+	assert_true(MatchUiLogic.has_play(game), "an effect play is a play (D116)")
+
+
+func test_plays_at_once_and_needs_target() -> void:
+	assert_true(MatchUiLogic.plays_at_once(CardData.new("sap")))
+	assert_true(MatchUiLogic.plays_at_once(CardData.new("scout")))
+	assert_false(MatchUiLogic.plays_at_once(CardData.new("mark")))
+	assert_true(MatchUiLogic.needs_target(CardData.new("mark")))
+	assert_false(MatchUiLogic.needs_target(CardData.new("jester")))
+
+
+func test_unplayable_mark_without_target_says_so() -> void:
+	# Only the opponent's Rock and king: the king can be marked, so mark it first.
+	var game := _effect_game(["mark", "mark", "pawn", "pawn", "pawn"])
+	var first := H.card_index(game, "mark")
+	game.play_effect(first, Vector2i(5, 5))
+	var second := H.card_index(game, "mark")
+	assert_eq(game.effect_targets(second), [] as Array[Vector2i], "the Rock can't be marked, the king already is")
+	assert_eq(MatchUiLogic.unplayable_reason(game, second), "No enemy piece can be marked")
+	assert_false(MatchUiLogic.playable_non_moves(game).has("mark"))
+
+
+func test_next_turn_penalty_adds_sap_to_escapes() -> void:
+	var game := _effect_game(["sap", "sap", "pawn", "pawn", "pawn"])
+	game.play_effect(H.card_index(game, "sap"))
+	game.play_effect(H.card_index(game, "sap"))
+	var amount := int(GameConfig.data("cards")["sap"]["amount"])
+	assert_eq(MatchUiLogic.next_turn_penalty(game, ChessMatch.OPPONENT), 2 * amount)
+	assert_eq(MatchUiLogic.next_turn_energy(game, ChessMatch.OPPONENT), maxi(game.max_energy(ChessMatch.OPPONENT) - 2 * amount, 0))
+	assert_eq(MatchUiLogic.next_turn_penalty(game, P), 0)
+
+
+func test_unplayable_reason_names_new_piece_types_in_words() -> void:
+	var game := _game(["bounty_hunter", "pawn", "pawn", "pawn", "pawn"], [H.piece("pawn", Vector2i(2, 1))])
+	assert_string_contains(MatchUiLogic.unplayable_reason(game, H.card_index(game, "bounty_hunter")), "No bounty hunter")

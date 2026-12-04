@@ -214,6 +214,15 @@ func _gui_input(event: InputEvent) -> void:
 				square_clicked.emit(square)
 
 
+## Hovering a piece with rules text shows it (Ui.piece_hint, D127).
+func _get_tooltip(at_position: Vector2) -> String:
+	var square := square_at(at_position)
+	for key in _tokens:
+		if _token_squares[key] == square:
+			return Ui.piece_hint(_tokens[key].piece_type)
+	return ""
+
+
 func _set_hover(square: Vector2i) -> void:
 	if square == _hover:
 		return

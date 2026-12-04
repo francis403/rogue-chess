@@ -215,6 +215,8 @@ func test_new_toggles_and_display_choices_save() -> void:
 	assert_false(Settings.get_value("screen_shake"))
 	_toggle(panel, "Large text").button_pressed = true
 	assert_true(Settings.get_value("large_text"))
+	_toggle(panel, "Piece hints").button_pressed = false
+	assert_false(Settings.get_value("piece_hints"))
 	_speed_button(panel, "Windowed").button_pressed = true
 	assert_eq(Settings.get_value("window_mode"), "windowed")
 	panel.close()
@@ -223,6 +225,7 @@ func test_new_toggles_and_display_choices_save() -> void:
 	var reopened: SettingsPanel = await _open_panel()
 	assert_false(_toggle(reopened, "Screen shake").button_pressed)
 	assert_true(_toggle(reopened, "Large text").button_pressed)
+	assert_false(_toggle(reopened, "Piece hints").button_pressed)
 	assert_true(_speed_button(reopened, "Windowed").button_pressed)
 
 

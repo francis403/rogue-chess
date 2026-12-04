@@ -65,13 +65,15 @@ func test_match_nodes_have_known_opponents() -> void:
 	assert_eq(map.node("BOSS")["opponent"], "boss")
 
 
+## D35, D121: floors 1–2 Easy, 3–6 Medium; floor 4 is the Medium opponent "medieval".
 func test_floor_one_and_two_are_easy_and_later_are_medium() -> void:
 	for id in map.node_ids():
 		var info := map.node(id)
 		if info["type"] != "match":
 			continue
-		var expected := "easy" if info["floor"] <= 2 else "medium"
+		var expected := "easy" if info["floor"] <= 2 else "medieval" if info["floor"] == 4 else "medium"
 		assert_eq(info["opponent"], expected, id)
+		assert_eq(GameConfig.data("opponents")[expected]["difficulty"], "Easy" if info["floor"] <= 2 else "Medium", id)
 
 
 func test_available_nodes() -> void:

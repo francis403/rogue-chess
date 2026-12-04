@@ -322,7 +322,7 @@ func deploy_square_error(piece: PieceData, square: Vector2i) -> String:
 	if piece.type == "pawn":
 		return "Pawns can only start on %s" % pawn_ranks_text(pawn_ranks())
 	if piece.type != "king":
-		return "Your %s can only start on rank %d" % [piece.type, _piece_rank() + 1]
+		return "Your %s can only start on rank %d" % [_type_name(piece.type), _piece_rank() + 1]
 	if has_free_king():
 		return "Your king can only start on ranks 1-%d" % _deploy_rows()
 	return "Your king starts on %s. The %s (shop) lets you move it" % [_square_name(king_square()), _artifact_name("free_king")]
@@ -369,7 +369,7 @@ func validate_roster(roster: Array) -> Dictionary:
 		if owned == null:
 			return _fail("Piece is not in your collection")
 		if not deploy_pool().has(owned):
-			return _fail("Your %s is not in this match's pool" % owned.type)
+			return _fail("Your %s is not in this match's pool" % _type_name(owned.type))
 		if used_uids.has(owned.uid):
 			return _fail("Piece picked twice")
 		var square: Vector2i = entry["square"]
@@ -442,7 +442,7 @@ func finish_match(result: Dictionary) -> Dictionary:
 		_end_run("won")
 		return _ok()
 	_reward_offers.clear()
-	for card_type in _pick_distinct(GameConfig.value("economy", "reward_card_pool"), int(GameConfig.value("economy", "reward_choices"))):
+	for card_type in _pick_distinct(_owned_card_pool(_card_pool(GameConfig.value("economy", "reward_card_pool"))), int(GameConfig.value("economy", "reward_choices"))):
 		_reward_offers.append(CardData.new(card_type))
 	phase = Phase.REWARD
 	return _ok()
@@ -481,8 +481,9 @@ func skip_reward() -> Dictionary:
 ## {"cards": [{"card", "price", "sold"}], "pieces": [{"piece", "price", "sold"}],
 ##  "artifacts": [{"id", "price", "sold"}], "upgrades": [{"piece", "upgrade", "upgrade_name", "price", "sold"}],
 ##  "remove_price": int, "removes_left": int}.
-## Generated once per visit; "artifacts" lists the artifact_pool ids not owned then;
-## "upgrades" puts a shop-only upgrade on a collection piece (D81).
+## Generated once per visit; cards come from shop.card_pool plus the run's `extra_cards` (D118);
+## "artifacts" lists the artifact_pool ids not owned then; "upgrades" puts a shop-only upgrade
+## on a random unupgraded collection piece that can take one of shop.upgrade_pool (D81, D86, D117).
 func shop_offers() -> Dictionary:
 	return _shop.duplicate(true) if phase == Phase.SHOP else {}
 
@@ -745,6 +746,24 @@ func _starting_card_types(pieces: Array[String]) -> Array[String]:
 	return types
 
 
+## A reward or shop card pool plus the run's piece pool option `extra_cards` (D118), each type once
+## so offers stay distinct (D51). Options without `extra_cards` get the pool unchanged.
+func _card_pool(pool: Array) -> Array:
+	var cards := pool.duplicate()
+	for card_type in _piece_pool_option_config().get("extra_cards", []):
+		if not cards.has(card_type):
+			cards.append(card_type)
+	return cards
+
+
+## D128: a pool without the move cards of piece types the collection lacks.
+## Cards that move no particular type (Move) always stay.
+func _owned_card_pool(pool: Array) -> Array:
+	var owned := collection.map(func(piece: PieceData) -> String: return piece.type)
+	return pool.filter(func(card_type: String) -> bool:
+		return not GameConfig.data("pieces").has(card_type) or owned.has(card_type))
+
+
 ## The run's piece pool option, or the default piece pool option before a run starts.
 func _piece_pool_option_id() -> String:
 	return piece_pool_option if not piece_pool_option.is_empty() else default_piece_pool_option()
@@ -821,6 +840,11 @@ func _pawn_rank() -> int:
 
 func _piece_rank() -> int:
 	return int(GameConfig.value("match", "piece_rank"))
+
+
+## A piece type as players read it: "bounty_hunter" -> "bounty hunter" (D77 messages).
+func _type_name(piece_type: String) -> String:
+	return piece_type.replace("_", " ")
 
 
 func _square_name(square: Vector2i) -> String:
@@ -984,7 +1008,7 @@ func _boss_unlock() -> Dictionary:
 func _generate_shop() -> void:
 	var shop_cfg: Dictionary = GameConfig.data("economy")["shop"]
 	var cards: Array[Dictionary] = []
-	for card_type in _pick_distinct(shop_cfg["card_pool"], int(shop_cfg["card_offers"])):
+	for card_type in _pick_distinct(_card_pool(shop_cfg["card_pool"]), int(shop_cfg["card_offers"])):
 		var card := CardData.new(card_type)
 		var rarity: String = "rare" if card.is_rare() else "normal"
 		cards.append({"card": card, "price": int(shop_cfg["card_prices"][rarity]), "sold": false})
@@ -1038,15 +1062,17 @@ func _generate_coaching() -> void:
 
 
 ## The ids in `upgrade_ids` the piece may take: its type is not in the upgrade's `not_for`
-## (Called Up skips pawns, D86).
+## (Called Up skips pawns, D86) and, if the upgrade has `only_for`, is in it (+1 Mark / +1 Sap, D117).
 func _upgrades_for(piece: PieceData, upgrade_ids: Array) -> Array:
 	var upgrades_cfg: Dictionary = GameConfig.data("upgrades")["piece"]
-	return upgrade_ids.filter(func(id: String) -> bool: return not piece.type in upgrades_cfg[id].get("not_for", []))
+	return upgrade_ids.filter(func(id: String) -> bool:
+		var cfg: Dictionary = upgrades_cfg[id]
+		return not piece.type in cfg.get("not_for", []) and (not cfg.has("only_for") or piece.type in cfg["only_for"]))
 
 
 func _coaching_offer(kind: String, item: RefCounted) -> Dictionary:
 	var upgrades_cfg: Dictionary = GameConfig.data("upgrades")[kind]
-	# Shop-only upgrades (the guarantee, D81) are never coached.
+	# Shop-only upgrades (Called Up D81, +1 Mark / +1 Sap D117) are never coached.
 	var upgrade_ids: Array = upgrades_cfg.keys().filter(func(id: String) -> bool: return not upgrades_cfg[id].get("shop_only", false))
 	var upgrade_id: String = upgrade_ids[_rng.randi_range(0, upgrade_ids.size() - 1)]
 	return {

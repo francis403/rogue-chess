@@ -387,6 +387,13 @@ func ui_play(play: Dictionary, card_first: bool = true) -> void:
 	click_square(play["to"])
 
 
+## Plays a Mark (card, then its target) or a Sap (the card alone) through the UI (D116).
+func ui_play_effect(action: Dictionary) -> void:
+	click_card(action["card_index"])
+	if action["target"] != ChessMatch.NO_TARGET:
+		click_square(action["target"])
+
+
 ## Plays the player's whole turn with a MatchAI brain, clicking every action through the UI.
 ## Alternates card-first and piece-first and checks each click played the expected card.
 ## Returns false if the screen stops responding.
@@ -412,6 +419,14 @@ func play_turn_with_brain(brain: MatchAI) -> bool:
 				if not await wait_match_idle():
 					return false
 				_check_played(card, energy_before, card_first)
+				continue
+			"effect":
+				var card: CardData = game().hand(ChessMatch.PLAYER)[action["card_index"]]
+				var energy_before := game().energy(ChessMatch.PLAYER)
+				ui_play_effect(action)
+				if not await wait_match_idle():
+					return false
+				_check_played(card, energy_before, true)
 				continue
 			"redraw":
 				press(button("Redraw", screen()))

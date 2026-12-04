@@ -154,7 +154,10 @@ func _upgrade_offers(offers: Array) -> VBoxContainer:
 		row.add_child(token)
 		var text := Ui.vbox(Metrics.XS)
 		text.custom_minimum_size.x = 156
-		text.add_child(Ui.label("%s on your %s" % [offer["upgrade_name"], Ui.piece_name(piece.type).to_lower()], "Strong", Palette.BRASS))
+		# Wraps: "+1 Mark card on your bounty hunter" (D117) is wider than the column.
+		var title := Ui.wrapped("%s on your %s" % [offer["upgrade_name"], Ui.piece_name(piece.type).to_lower()], "Strong", 156)
+		title.add_theme_color_override("font_color", Palette.BRASS)
+		text.add_child(title)
 		text.add_child(Ui.wrapped(Ui.upgrade_desc("piece", offer["upgrade"]), "Caption", 156))
 		text.add_child(_buy_button(offer, func() -> Dictionary: return Game.run.buy_upgrade(index), row))
 		row.add_child(text)

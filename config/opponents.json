@@ -35,6 +35,25 @@
 	],
 	"deck": ["pawn", "knight", "rook", "move"]
   },
+  "medieval": {
+	"name": "Lord Brannoc",
+	"difficulty": "Medium",
+	"search_depth": 2,
+	"random_chance": 0.15,
+	"artifact_count": 0,
+	"hidden_cards": 1,
+	"pieces": [
+	  { "type": "king",          "square": [2, 5] },
+	  { "type": "rock",          "square": [0, 5] },
+	  { "type": "jester",        "square": [1, 5] },
+	  { "type": "cat",           "square": [3, 5] },
+	  { "type": "bounty_hunter", "square": [4, 5] },
+	  { "type": "pawn",          "square": [1, 4] },
+	  { "type": "pawn",          "square": [2, 4] },
+	  { "type": "pawn",          "square": [3, 4] }
+	],
+	"deck": ["pawn", "jester", "cat", "bounty_hunter", "rock", "move"]
+  },
   "boss": {
 	"name": "Grandmaster Vex",
 	"difficulty": "Boss",

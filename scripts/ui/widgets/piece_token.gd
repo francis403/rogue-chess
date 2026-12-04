@@ -1,7 +1,12 @@
 class_name PieceToken
 extends Control
 ## A round piece token: ivory disc for the player, ebony disc for the opponent,
-## with badges for shield, burn countdown, promotion and upgrades.
+## with badges for shield, burn countdown, promotion and upgrades. Medieval
+## pieces (D102–D114): a Jester's form badge, a Cat's lives badge, the Mark
+## reticle, and a Rock's stone disc.
+
+## Piece upgrades that add an effect card (D117): the card type whose glyph is their badge.
+const UPGRADE_CARD_GLYPHS := {"extra_mark": "mark", "extra_sap": "sap"}
 
 var piece_type: String = "pawn"
 var side: int = 0
@@ -15,6 +20,12 @@ var is_locked: bool = false
 var can_ignite: bool = false
 ## A king an enemy piece could capture right now.
 var is_in_check: bool = false
+## A Jester's current form ("knight" / "bishop", D102); "" for other pieces.
+var form: String = ""
+## A Cat's lives (D111): a badge shows them while more than one is left.
+var lives_left: int = 1
+## Marked by a Mark card (D114): its capturer gets the bonus.
+var is_marked: bool = false
 var flash_color: Color = Color.TRANSPARENT:
 	set(value):
 		flash_color = value
@@ -55,6 +66,7 @@ func show_piece_data(data: PieceData) -> void:
 	piece_set = data.piece_set
 	upgrade = data.upgrade
 	has_shield = data.upgrade == "shield"
+	lives_left = int(GameConfig.data("pieces").get(data.type, {}).get("lives", 1))
 	tooltip_text = Ui.piece_tooltip(data)
 	queue_redraw()
 
@@ -69,6 +81,9 @@ func show_match_piece(piece: MatchPiece) -> void:
 	is_promoted = piece.is_promoted
 	can_ignite = piece.burn_turns() > 0 and not piece.is_burning()
 	is_in_check = false
+	form = piece.form
+	lives_left = piece.lives_left
+	is_marked = piece.marked
 	queue_redraw()
 
 
@@ -77,6 +92,8 @@ func _draw() -> void:
 	var centre := size / 2.0
 	var is_fire := piece_set == "fire" and piece_type != "king"
 	var disc := Palette.PIECE_IVORY if side == 0 else Palette.PIECE_EBONY
+	if piece_type == "rock":
+		disc = Palette.ROCK_IVORY if side == 0 else Palette.ROCK_EBONY
 	var ink := Palette.PIECE_IVORY_INK if side == 0 else Palette.PIECE_EBONY_INK
 	# Side is read by lightness first (ivory vs ebony disc), the rim only confirms it.
 	var rim := Palette.PIECE_IVORY_INK.lerp(Palette.PIECE_IVORY, 0.45) if side == 0 else Palette.OXBLOOD
@@ -96,7 +113,9 @@ func _draw() -> void:
 		_draw_burn_arc(centre, radius + 2.5)
 	if is_in_check:
 		_draw_check_ring(centre, radius)
-	_draw_glyph(centre, radius, ink)
+	if is_marked:
+		PieceArt.crosshair(self, centre, radius + 3.0, Palette.BRASS, maxf(2.0, radius * 0.07))
+	_draw_glyph(centre, radius, ink, disc)
 	if flash_color.a > 0.0:
 		draw_circle(centre, radius, flash_color)
 	_draw_badges(centre, radius)
@@ -105,7 +124,10 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 
 
-func _draw_glyph(centre: Vector2, radius: float, ink: Color) -> void:
+func _draw_glyph(centre: Vector2, radius: float, ink: Color, disc: Color) -> void:
+	if PieceArt.is_drawn(piece_type):
+		PieceArt.draw(self, piece_type, centre, radius * 0.62, ink, disc)
+		return
 	var font := UiFonts.symbols()
 	var font_size := int(radius * 1.45)
 	var text := UiFonts.glyph(piece_type)
@@ -158,8 +180,16 @@ func _draw_badges(centre: Vector2, radius: float) -> void:
 		_badge(centre + Vector2(offset, -offset), badge * burn_pop, Palette.EMBER, str(burn_left))
 	if is_promoted:
 		_badge(centre + Vector2(-offset, offset), badge, Palette.BRASS, "♛")
+	# A Jester never promotes and a Cat is never a Jester: they share the corner.
+	if form != "":
+		_badge(centre + Vector2(-offset, offset), badge, Palette.IVORY, UiFonts.glyph(form))
+	if lives_left > 1:
+		_badge(centre + Vector2(-offset, offset), badge, Palette.FELT, str(lives_left))
 	if upgrade == "range" or upgrade == "deploy":
 		_badge(centre + Vector2(offset, offset), badge, Palette.BRASS, "+" if upgrade == "range" else "−")
+	# +1 Mark / +1 Sap card (D117): the effect card's glyph on a brass coin.
+	if upgrade in UPGRADE_CARD_GLYPHS:
+		_badge(centre + Vector2(offset, offset), badge, Palette.BRASS, UiFonts.glyph(UPGRADE_CARD_GLYPHS[upgrade]))
 	if upgrade == "guaranteed":
 		_called_up_badge(centre + Vector2(offset, offset), badge)
 	if is_locked:
@@ -169,7 +199,8 @@ func _draw_badges(centre: Vector2, radius: float) -> void:
 func _badge(at: Vector2, radius: float, color: Color, text: String) -> void:
 	draw_circle(at, radius + 1.5, Palette.WALNUT_DEEP)
 	draw_circle(at, radius, color)
-	var font := UiFonts.symbols() if text in ["♛", "★"] else UiFonts.numbers()
+	var is_symbol := text in ["♛", "★"] or UiFonts.GLYPHS.values().has(text) or UiFonts.EXTRA_GLYPHS.values().has(text)
+	var font := UiFonts.symbols() if is_symbol else UiFonts.numbers()
 	var font_size := int(radius * 1.5)
 	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
 	var baseline := at + Vector2(-text_size.x / 2.0, font.get_ascent(font_size) - text_size.y / 2.0)

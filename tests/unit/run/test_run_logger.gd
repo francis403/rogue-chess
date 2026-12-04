@@ -71,7 +71,8 @@ func test_every_match_is_logged() -> void:
 	assert_eq(matches.map(func(m: Dictionary) -> String: return m["result"]), ["win", "win", "loss"])
 	assert_eq(matches.map(func(m: Dictionary) -> String: return m["node"]), ["M1", "L3", "L4"])
 	assert_eq(matches[0]["opponent"], "easy")
-	assert_eq(matches[2]["opponent"], "medium")
+	assert_eq(matches[1]["opponent"], "medium")
+	assert_eq(matches[2]["opponent"], "medieval", "floor 4 (D121)")
 	for match_entry in matches:
 		for key in ["floor", "reason", "scores", "deck", "roster", "pieces_used", "pieces_moved", "shields_consumed", "points_after"]:
 			assert_true(match_entry.has(key), key)

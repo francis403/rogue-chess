@@ -28,6 +28,8 @@ func test_sim_runs_finish_without_failures() -> void:
 	assert_gte(driver.stats["matches"], SMOKE_RUNS, "every run plays at least one match")
 	assert_gt(driver.stats["checks"], 0, "checks happen")
 	assert_gt(driver.stats["escapes"] + driver.stats["escapes_declined"], 0, "and get answered")
+	assert_eq(driver.stats["runs_by_pool_option"].values().reduce(func(total: int, count: int) -> int: return total + count, 0), SMOKE_RUNS,
+		"every run is counted under its piece pool option")
 	assert_eq(_run_log_count(SMOKE_DIR + "logs/"), SMOKE_RUNS)
 	assert_eq(_read(REAL_META_PATH), real_meta_before, "the real meta.json is never touched")
 
@@ -50,6 +52,27 @@ func test_state_error_checks_kings_promotion_and_scores() -> void:
 	assert_string_contains(SimDriver.state_error(two_kings, deck_sizes, [0, 0] as Array[int]), "kings")
 	var stuck_pawn := H.make([H.piece("king", Vector2i(0, 0)), H.piece("pawn", Vector2i(3, 5))], [H.piece("king", Vector2i(5, 4))])
 	assert_string_contains(SimDriver.state_error(stuck_pawn, deck_sizes, [0, 0] as Array[int]), "unpromoted pawn")
+
+
+## D116: Mark / Sap are actions of their own; no end_turn while one is playable.
+func test_action_error_checks_effect_plays() -> void:
+	var game := H.make([H.piece("king", Vector2i(5, 0)), H.piece("bounty_hunter", Vector2i(0, 0)), H.piece("sapper", Vector2i(1, 0))],
+		[H.piece("king", Vector2i(5, 5)), H.piece("knight", Vector2i(2, 5)), H.piece("rock", Vector2i(0, 5))], ["queen", "queen", "queen"])
+	var mark := H.card_index(game, "mark")
+	var sap := H.card_index(game, "sap")
+	assert_eq(SimDriver.action_error(game, {"kind": "effect", "card_index": mark, "target": Vector2i(2, 5)}), "")
+	assert_eq(SimDriver.action_error(game, {"kind": "effect", "card_index": sap, "target": ChessMatch.NO_TARGET}), "")
+	assert_string_contains(SimDriver.action_error(game, {"kind": "effect", "card_index": mark, "target": Vector2i(0, 5)}), "effect_plays")
+	assert_string_contains(SimDriver.action_error(game, {"kind": "end_turn"}), "playable card")
+
+
+## D113 from the setup alone: 3 cards + Mark (Bounty Hunter) + 2 Sap (Sapper with +1 Sap).
+func test_expected_deck_size_counts_added_cards() -> void:
+	var setup := H.setup([H.piece("king", Vector2i(5, 0)), H.piece("bounty_hunter", Vector2i(0, 0)), H.piece("sapper", Vector2i(1, 0), "standard", "extra_sap"),
+		H.piece("rock", Vector2i(2, 0))], [H.piece("king", Vector2i(5, 5))], ["move", "move", "move"])
+	assert_eq(SimDriver.expected_deck_size(setup["player"]), 6)
+	assert_eq(SimDriver.expected_deck_size(setup["opponent"]), 5)
+	assert_eq(ChessMatch.new(setup).deck_size(ChessMatch.PLAYER), 6)
 
 
 func _deterministic_stats(driver: RefCounted) -> Dictionary:

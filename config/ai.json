@@ -15,5 +15,7 @@
   "threat_targets": ["queen", "rook"],
   "escape_energy_weight": 3,
   "escapable_threat_factor": 0.25,
+  "mark_weight": 0.5,
+  "sap_weight": 3,
   "move_delay_seconds": 0.45
 }

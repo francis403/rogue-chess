@@ -48,6 +48,10 @@ var _redraw_cap: Label
 var _end_turn_cap: Label
 var penalty_tag: Label
 var opponent_penalty_tag: Label
+## The Seer's preview (D108): "Next draw" + the top card's name, under the piles;
+## hidden while the player has no Seer (or an empty draw pile).
+var next_draw_row: HBoxContainer
+var next_draw_label: Label
 ## Game-feel layer: played cards fly over everything here.
 var fx_layer: Control
 
@@ -60,7 +64,13 @@ func _init(match_game: ChessMatch, setup: Dictionary, side_names: Array[String])
 	game = match_game
 	names = side_names
 	_opponent_setup = setup["opponent"]
-	_player_deck = setup["player"]["deck"]
+	_player_deck = setup["player"]["deck"].duplicate()
+	# The match deck also holds the cards deployed pieces add (Mark, Sap: D113);
+	# one of each type is enough for redraw_helps() (it only needs the cheapest).
+	for entry: Dictionary in setup["player"]["roster"]:
+		var added := String(GameConfig.data("pieces").get((entry["piece"] as PieceData).type, {}).get("adds_card", ""))
+		if added != "":
+			_player_deck.append(CardData.new(added))
 	for side in [PLAYER, OPPONENT]:
 		for entry: Dictionary in setup["player" if side == PLAYER else "opponent"]["roster"]:
 			_start_types[side].append(entry["piece"])
@@ -215,6 +225,7 @@ func _right_column() -> VBoxContainer:
 	content.add_child(chips)
 	content.add_child(Ui.rule(Palette.RULE_SOFT))
 	content.add_child(_piles_row())
+	content.add_child(_next_draw_row())
 	column.add_child(panel)
 	column.add_child(_hint_panel())
 	column.add_child(_escape_panel())
@@ -250,6 +261,27 @@ func _piles_row() -> HBoxContainer:
 		piles_label.add_child(cell)
 		pile_numbers.append(number)
 	return piles_label
+
+
+## The Seer's preview line (filled by sync_next_draw).
+func _next_draw_row() -> HBoxContainer:
+	next_draw_row = Ui.hbox(Metrics.S)
+	next_draw_row.visible = false
+	next_draw_row.tooltip_text = "Your Seer shows the top card of your draw pile: the next card you draw"
+	next_draw_row.mouse_filter = Control.MOUSE_FILTER_PASS
+	var caption := Ui.label("NEXT DRAW", "Caption")
+	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	next_draw_row.add_child(caption)
+	next_draw_label = Ui.label("", "Strong", Palette.BRASS)
+	next_draw_row.add_child(next_draw_label)
+	return next_draw_row
+
+
+## Shows the player's next draw while a Seer of theirs is on the board (D108).
+func sync_next_draw() -> void:
+	var card := game.next_draw(PLAYER)
+	next_draw_row.visible = card != null
+	next_draw_label.text = card.display_name() if card != null else ""
 
 
 ## The button key caps, from the current bindings (call again after a rebind).
@@ -335,7 +367,7 @@ static func _make_room_for_cap(button: Button) -> void:
 
 func _new_penalty_tag() -> Label:
 	var tag := Ui.label("", "Caption", Palette.OXBLOOD_INK)
-	tag.tooltip_text = "Check escapes made this round come off that side's next turn"
+	tag.tooltip_text = "Check escapes made this round and Sap cards played on this side come off its next turn"
 	tag.mouse_filter = Control.MOUSE_FILTER_PASS
 	return tag
 
@@ -382,6 +414,7 @@ func sync_panels() -> void:
 	opponent_piles.text = "Draw %d · Discard %d · Deck %d" % [game.draw_pile_size(OPPONENT), game.discard_size(OPPONENT), game.deck_size(OPPONENT)]
 	sync_opponent_hand()
 	sync_penalties()
+	sync_next_draw()
 	_sync_taken()
 	score.set_scores(game.score(PLAYER), game.score(OPPONENT))
 	var is_my_turn := is_player_turn()
@@ -433,7 +466,7 @@ func redraw_helps() -> bool:
 func sync_penalties() -> void:
 	for side in [PLAYER, OPPONENT]:
 		var tag := penalty_tag if side == PLAYER else opponent_penalty_tag
-		var penalty := game.escape_penalty(side)
+		var penalty := MatchUiLogic.next_turn_penalty(game, side)
 		tag.text = "−%d next turn" % penalty if penalty > 0 else ""
 
 

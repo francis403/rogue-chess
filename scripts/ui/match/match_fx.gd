@@ -126,6 +126,16 @@ func apply(events: Array[Dictionary]) -> void:
 				await _animate_burn_out(event)
 			"promotion":
 				await _animate_promotion(event)
+			"start_bonus":
+				_on_start_bonus(event)
+			"jester_flip":
+				_on_jester_flip(event)
+			"respawn":
+				await _animate_respawn(event)
+			"mark":
+				await _animate_mark(event)
+			"sap":
+				await _animate_sap(event)
 			"shuffle":
 				if event["side"] == PLAYER:
 					Sfx.play("card_shuffle")
@@ -135,6 +145,7 @@ func apply(events: Array[Dictionary]) -> void:
 	_log_draws(draws)
 	if not events.is_empty():
 		view.sync_tokens()
+		view.sync_next_draw()
 
 
 ## "<side> drew N cards" for the draws counted so far, which then reset.
@@ -402,6 +413,9 @@ func _mark_opponent_play(events: Array[Dictionary], index: int) -> void:
 	for later in events.slice(index + 1):
 		if later["type"] == "move":
 			view.board.set_preview(later["from"], later["to"])
+			return
+		if later["type"] == "mark":
+			view.board.set_preview(later["square"], later["square"])
 			return
 		if later["type"] == "shield_block" and later["attacker_uid"] >= 0:
 			view.board.set_preview(later["attacker_square"], later["square"])
@@ -863,6 +877,80 @@ func _swap_to_promoted(token: PieceToken, piece_type: String) -> void:
 	token.piece_type = piece_type
 	token.is_promoted = true
 	token.queue_redraw()
+
+
+## Rocks' start bonus (D105): the credited side's score ticks up and each Rock
+## of the other side shows the "+N" it gave.
+func _on_start_bonus(event: Dictionary) -> void:
+	var side: int = event["side"]
+	Sfx.play("score_tick")
+	view.score.set_score(side, event["total"])
+	view.score.flare(side)
+	for piece in game.pieces(1 - side):
+		if piece.opponent_start_score() > 0:
+			_float("+%d" % piece.opponent_start_score(), piece.square, MatchView.side_color(side), SMALL_FLOAT_SIZE)
+
+
+## A Jester switches form (D102): its form badge changes with a pop and a word.
+func _on_jester_flip(event: Dictionary) -> void:
+	var token := view.board.token(event["uid"])
+	if token != null:
+		token.form = event["form"]
+		token.queue_redraw()
+		view.flash_token(token, Palette.BRASS)
+		Feel.pop(token, 1.12, "pop")
+	Sfx.play("ui_toggle")
+	_float(Ui.piece_name(event["form"]), event["square"], Palette.BRASS, SMALL_FLOAT_SIZE)
+
+
+## A captured Cat with a life left (D111): a new token fades in on its start
+## square (the capture already knocked the old one away), lives badge updated.
+func _animate_respawn(event: Dictionary) -> void:
+	var piece: MatchPiece = null
+	for candidate in game.pieces(event["side"]):
+		if candidate.uid == event["uid"]:
+			piece = candidate
+	if piece == null:
+		return
+	var token := PieceToken.create(48)
+	token.show_match_piece(piece)
+	token.lives_left = event["lives_left"]
+	view.board.set_token(piece.uid, token, event["square"])
+	Sfx.play("escape")
+	_burst(FxBurst.Kind.RING, view.board.square_centre(event["square"]), Palette.FELT, view.board.cell() * 0.8, Motion.time("burst"))
+	if not Motion.reduced():
+		token.modulate.a = 0.0
+		Motion.tween(token).tween_property(token, "modulate:a", 1.0, Motion.time("quick") * 2.0)
+	var lives: int = event["lives_left"]
+	_float("Back! %d li%s left" % [lives, "fe" if lives == 1 else "ves"], event["square"], Palette.FELT, SMALL_FLOAT_SIZE)
+	await wait(Motion.time("capture_beat"))
+
+
+## Mark (D114): the reticle snaps onto the piece with a brass ring and its bonus.
+func _animate_mark(event: Dictionary) -> void:
+	await wait(Motion.time("card_fly"))  # the card's ghost lands on the piece first
+	var token := view.board.token(event["uid"])
+	if token != null:
+		token.is_marked = true
+		token.queue_redraw()
+		view.flash_token(token, Palette.BRASS)
+	Sfx.play("reward_reveal")
+	_burst(FxBurst.Kind.RING, view.board.square_centre(event["square"]), Palette.BRASS, view.board.cell() * 0.8, Motion.time("burst"))
+	_float("Marked +%d" % event["bonus"], event["square"], Palette.BRASS, SMALL_FLOAT_SIZE)
+	await wait(Motion.time("capture_beat"))
+	view.board.clear_preview()
+
+
+## Sap (D123): the target side's "−N next turn" tag appears with a pop and a toast.
+func _animate_sap(event: Dictionary) -> void:
+	await wait(Motion.time("card_fly"))
+	view.sync_penalties()
+	var target: int = event["target_side"]
+	Sfx.play("energy_spend")
+	Feel.pop(view.penalty_tag if target == PLAYER else view.opponent_penalty_tag, 1.2, "pop")
+	var whose := "Your" if target == PLAYER else "%s's" % names[OPPONENT]
+	_show_toast("Sapped: %s next turn has −%d energy" % [whose, event["penalty"]], Palette.OXBLOOD_INK)
+	await wait(Motion.time("capture_beat"))
 
 
 ## The played card leaves the hand toward `target` (a global point: the square

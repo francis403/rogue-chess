@@ -1,6 +1,6 @@
 extends Node
 ## Autoload "Settings": player comfort settings (volumes, mute, animation speed,
-## reduced motion, screen shake, window mode, large text) and key bindings, saved to
+## reduced motion, screen shake, window mode, large text, piece hints) and key bindings, saved to
 ## user://settings.json. Defaults live in config/ux.json ("settings_defaults", "input").
 ## Game actions (rc_*) are registered in the InputMap here at startup; a player's
 ## rebinding is saved under "bindings" (action -> physical keycode) and replaces
@@ -137,6 +137,11 @@ func reduced_motion() -> bool:
 
 func screen_shake() -> bool:
 	return bool(_values["screen_shake"]) and not reduced_motion()
+
+
+## Hovering a piece with rules text (the new pieces) shows that text (D127).
+func piece_hints() -> bool:
+	return bool(_values["piece_hints"])
 
 
 func _apply_window_mode() -> void:

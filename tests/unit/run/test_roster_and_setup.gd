@@ -276,10 +276,9 @@ func test_shield_removed_on_a_loss_too() -> void:
 
 func test_medium_opponent_has_no_artifacts() -> void:
 	Helper.win_and_skip(session, "M1")
-	Helper.win_and_skip(session, "R2")
-	session.choose_node("R3")
-	session.leave_coaching()
-	session.choose_node("R4")
+	session.choose_node("L2")
+	session.leave_shop()
+	session.choose_node("L3")
 	var opponent: Dictionary = session.build_match_setup(session.default_roster())["opponent"]
 	assert_eq(opponent["id"], "medium")
 	assert_eq(opponent["search_depth"], 2)

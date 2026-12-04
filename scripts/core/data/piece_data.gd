@@ -1,7 +1,9 @@
 class_name PieceData
 extends RefCounted
 ## A piece in the player's collection (persists through the run).
-## type: "pawn", "knight", "bishop", "rook", "queen", "king".
+## type: "pawn", "knight", "bishop", "rook", "queen", "king", or a Medieval type
+## "jester", "rock", "seer", "cat", "bounty_hunter", "sapper" (D101; their
+## rules come from pieces.json and live in MatchPiece / MoveGenerator, D102-D113).
 ## piece_set: "standard" or "fire". upgrade: "", "range", "deploy", "shield".
 
 static var _next_uid: int = 1

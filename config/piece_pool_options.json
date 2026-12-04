@@ -1,7 +1,7 @@
 {
-  "_note": "Piece pool options (start screen top row, D89-D99): which pieces a run starts with. No collection = economy.json starting_collection. pawn_ranks: ranks (0-based) pawns may start on, in Auto fill order (default [match.json pawn_rank]). auto_pawns: Auto's pawn quota (default economy.json default_roster.pawns). boss_unlock: options unlocked by a boss win (D94). coming_soon: locked placeholders (D96).",
+  "_note": "Piece pool options (start screen top row, D89-D99): which pieces a run starts with. No collection = economy.json starting_collection. pawn_ranks: ranks (0-based) pawns may start on, in Auto fill order (default [match.json pawn_rank]). extra_cards: card types added to the reward and shop card pools in this option's runs (D118). auto_pawns: Auto's pawn quota (default economy.json default_roster.pawns). boss_unlock: options unlocked by a boss win (D94). coming_soon: locked placeholders (D96).",
   "default": "default",
-  "default_unlocked": ["default"],
+  "default_unlocked": ["default", "medieval"],
   "boss_unlock": ["pawn_horde"],
   "options": {
 	"default": { "name": "Default", "desc": "The classic chess set: king, queen, rooks, bishops, knights and pawns." },
@@ -12,6 +12,13 @@
 					 "pawn", "pawn", "pawn", "pawn", "pawn"],
 	  "pawn_ranks": [1, 0],
 	  "auto_pawns": 11
+	},
+	"medieval": {
+	  "name": "Medieval",
+	  "desc": "Jesters, Cats, a Seer, a Rock, a Bounty Hunter and a Sapper: new pieces with their own rules.",
+	  "collection": ["king", "seer", "jester", "jester", "bounty_hunter", "cat", "cat",
+					 "pawn", "pawn", "pawn", "rock", "sapper"],
+	  "extra_cards": ["seer", "jester", "bounty_hunter", "cat", "rock", "sapper"]
 	}
   },
   "coming_soon": [

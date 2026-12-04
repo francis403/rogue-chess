@@ -45,6 +45,10 @@ const PIECE_IVORY := Color("f1e6cc")
 const PIECE_IVORY_INK := Color("3b2a1d")
 const PIECE_EBONY := Color("231a14")
 const PIECE_EBONY_INK := Color("eadcc0")
+## A Rock's stone disc (D104): grey granite, still light for the player and dark
+## for the opponent, so the side reads by lightness as on every other piece.
+const ROCK_IVORY := Color("c9c3b8")
+const ROCK_EBONY := Color("3b3733")
 
 const SCRIM := Color(0.05, 0.035, 0.025, 0.78)
 ## Keyboard focus ring: solid brass, drawn outside the control.

@@ -6,10 +6,11 @@ extends GutTest
 
 const UiDriver := preload("res://tests/integration/ui_helpers/ui_driver.gd")
 
-## Step 1 tiles: Default, Pawn Horde, Communist, filler. Step 2: Standard, Fire, filler, filler.
+## Step 1 tiles: Default, Pawn Horde, Medieval (D101), Communist. Step 2: Standard, Fire, filler, filler.
 const DEFAULT_TILE := 0
 const HORDE_TILE := 1
-const COMMUNIST_TILE := 2
+const MEDIEVAL_TILE := 2
+const COMMUNIST_TILE := 3
 const STANDARD_TILE := 0
 const FIRE_TILE := 1
 
@@ -48,10 +49,10 @@ func _focus() -> Control:
 func test_fresh_meta_shows_four_tiles_a_step_and_explains_every_lock() -> void:
 	await _open(false)
 	var tiles := ui.select_tiles()
-	assert_eq(_locks(), [false, true, true, true])
+	assert_eq(_locks(), [false, true, false, true], "Medieval is unlocked by default (D101)")
 	assert_true(_has_label(tiles[HORDE_TILE], "Locked · Beat the boss to unlock"))
+	assert_true(_has_label(tiles[MEDIEVAL_TILE], "Pick"))
 	assert_true(_has_label(tiles[COMMUNIST_TILE], "Coming soon"))
-	assert_true(_has_label(tiles[3], "Locked · More to come"))
 	for i in tiles.size():
 		if tiles[i].is_locked:
 			assert_true(tiles[i].tooltip_text.contains("Locked") or tiles[i].tooltip_text.contains("Coming soon"), "tile %d's tooltip says why" % i)
@@ -67,7 +68,7 @@ func test_fresh_meta_shows_four_tiles_a_step_and_explains_every_lock() -> void:
 
 func test_unlocked_meta_opens_horde_and_fire() -> void:
 	await _open(true)
-	assert_eq(_locks(), [false, false, true, true])
+	assert_eq(_locks(), [false, false, false, true])
 	ui.click(ui.select_tiles()[DEFAULT_TILE])
 	assert_true(await ui.wait_screen("SET_SELECT"))
 	assert_eq(_locks(), [false, false, true, true])
@@ -81,8 +82,10 @@ func test_locked_tiles_refuse_with_their_reason_and_change_nothing() -> void:
 	assert_eq(status.text, "Pawn Horde is locked: beat the boss to unlock it")
 	ui.click(tiles[COMMUNIST_TILE])
 	assert_eq(status.text, "Communist is coming soon: it can't be played yet")
+	ui.press_key(KEY_2)
+	assert_eq(status.text, "Pawn Horde is locked: beat the boss to unlock it", "2 refuses the locked tile too")
 	ui.press_key(KEY_4)
-	assert_eq(status.text, "More to come: this slot is locked until a later update")
+	assert_eq(status.text, "Communist is coming soon: it can't be played yet", "4 refuses the coming-soon tile too")
 	assert_eq(Game.run.phase_name(), "POOL_SELECT")
 	assert_eq(Game.run.piece_pool_option, "")
 	ui.click(tiles[DEFAULT_TILE])
@@ -91,6 +94,9 @@ func test_locked_tiles_refuse_with_their_reason_and_change_nothing() -> void:
 	assert_eq(ui.screen()._status.text, "Fire is locked: beat the boss to unlock it")
 	assert_eq(Game.run.phase_name(), "SET_SELECT")
 	assert_eq(Game.run.piece_set, "")
+	ui.press_key(KEY_3)
+	assert_eq(ui.screen()._status.text, "More to come: this slot is locked until a later update")
+	assert_eq(Game.run.phase_name(), "SET_SELECT")
 
 
 func test_default_then_standard_is_the_classic_run() -> void:

@@ -142,10 +142,11 @@ func _left_column() -> VBoxContainer:
 	column.add_child(grid)
 	column.add_child(_toggle("muted", "Mute all sound", "Silences music and effects; the sliders keep their levels."))
 	column.add_child(Ui.gap(Metrics.XS))
-	column.add_child(Ui.label("MOTION", "Eyebrow"))
+	column.add_child(Ui.label("MOTION & HINTS", "Eyebrow"))
 	column.add_child(_choice_row("anim_speed", "Animation speed", SPEEDS, "How fast moves, cards and screens animate (%s)"))
 	column.add_child(_toggle("reduced_motion", "Reduced motion", "No shaking, flashing, sliding or travel: things fade in place instead."))
 	column.add_child(_toggle("screen_shake", "Screen shake", "The board and buttons shake on impacts and refusals. Reduced motion turns it off too."))
+	column.add_child(_toggle("piece_hints", "Piece hints", "Hovering a piece with special rules (Jester, Rock, Seer, Cat, Bounty Hunter, Sapper) shows what it does."))
 	return column
 
 

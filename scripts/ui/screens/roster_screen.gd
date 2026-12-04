@@ -293,7 +293,7 @@ func _refresh() -> void:
 	elif _selected != null and _cursor.has_focus():
 		_show_cursor_hint()
 	elif _selected != null:
-		_message.text = "Place your %s on a highlighted square" % _selected.type
+		_message.text = "Place your %s on a highlighted square" % Ui.piece_name(_selected.type).to_lower()
 		_message.add_theme_color_override("font_color", Palette.BRASS)
 	else:
 		_message.text = "%d pieces ready · %d budget left" % [_roster.size(), Game.run.deploy_budget() - cost]

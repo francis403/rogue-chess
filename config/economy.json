@@ -21,7 +21,7 @@
 	"artifact_pool": ["free_king", "deep_bench"],
 	"artifact_prices": { "free_king": 3, "deep_bench": 4 },
 	"upgrade_offers": 1,
-	"upgrade_pool": ["guaranteed"]
+	"upgrade_pool": ["guaranteed", "extra_mark", "extra_sap"]
   },
   "coaching": {
 	"card_offers": 3,
