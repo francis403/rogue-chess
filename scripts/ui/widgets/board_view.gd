@@ -214,13 +214,23 @@ func _gui_input(event: InputEvent) -> void:
 				square_clicked.emit(square)
 
 
-## Hovering a piece with rules text shows it (Ui.piece_hint, D127).
+## Hovering a piece with rules text shows it (Ui.piece_hint, D127) as a PieceHintCard.
 func _get_tooltip(at_position: Vector2) -> String:
-	var square := square_at(at_position)
+	var hovered := token_at(square_at(at_position))
+	return Ui.piece_hint(hovered.piece_type) if hovered != null else ""
+
+
+func _make_custom_tooltip(_for_text: String) -> Object:
+	var hovered := token_at(_hover)
+	return PieceHintCard.create(hovered) if hovered != null else null
+
+
+## The token on `square`, or null.
+func token_at(square: Vector2i) -> PieceToken:
 	for key in _tokens:
 		if _token_squares[key] == square:
-			return Ui.piece_hint(_tokens[key].piece_type)
-	return ""
+			return _tokens[key]
+	return null
 
 
 func _set_hover(square: Vector2i) -> void:

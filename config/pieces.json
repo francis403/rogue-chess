@@ -6,15 +6,15 @@
   "queen":  { "value": 8, "symbol": "Q" },
   "king":   { "value": 0, "symbol": "K" },
   "jester": { "value": 3, "symbol": "J", "forms": ["knight", "bishop"],
-			  "desc": "Moves as a knight or a bishop. Starts as a knight and switches at the start of each of your turns after the first." },
+			  "desc": "Moves as a knight or a bishop. Starts as a knight and switches at the start of each of its owner's turns after the first." },
   "rock":   { "value": 2, "symbol": "O", "can_capture": false, "capturable": false, "opponent_start_score": 2,
-			  "desc": "Moves like a king to empty squares. Can't capture and can't be captured. Back rank only. Each Rock gives the opponent +2 points at match start." },
+			  "desc": "Moves like a king to empty squares. Can't capture and can't be captured. Back rank only. Each Rock gives the other side +2 points at match start." },
   "seer":   { "value": 3, "symbol": "S", "range": 2,
-			  "desc": "Moves like a bishop, up to 2 squares. While it lives you see the next card you will draw." },
+			  "desc": "Moves like a bishop, up to 2 squares. While it lives, its owner sees the next card they will draw." },
   "cat":    { "value": 3, "symbol": "C", "leap": 2, "lives": 2,
 			  "desc": "Pounces exactly 2 squares in any direction, jumping the square between. 2 lives: the first capture sends it back to its start square (lost if that square is taken)." },
   "bounty_hunter": { "value": 3, "symbol": "H", "adds_card": "mark", "adds_card_count": 1,
-			  "desc": "Moves like a king. Deploying it adds a Mark card to your deck for the match." },
+			  "desc": "Moves like a king. Deploying it adds a Mark card to its owner's deck for the match." },
   "sapper": { "value": 3, "symbol": "X", "adds_card": "sap", "adds_card_count": 1,
-			  "desc": "Moves like a king. Deploying it adds a Sap card to your deck for the match." }
+			  "desc": "Moves like a king. Deploying it adds a Sap card to its owner's deck for the match." }
 }
