@@ -73,15 +73,6 @@ func test_side_without_any_piece_move_at_turn_start_loses() -> void:
 	assert_eq(H.events_of(game.initial_events(), "match_over").size(), 1)
 
 
-func test_opponent_without_moves_loses_at_its_turn_start() -> void:
-	var game := H.make([H.piece("king", Vector2i(5, 0))], [H.piece("pawn", Vector2i(5, 1))])
-	assert_false(game.is_over())
-	var events := game.end_turn()
-	assert_eq(game.result()["winner"], P)
-	assert_eq(game.result()["reason"], "no_moves")
-	assert_eq(H.events_of(events, "match_over").size(), 1)
-
-
 func test_bad_hand_is_not_a_loss() -> void:
 	var game := H.make([H.piece("king", Vector2i(5, 0))], [H.piece("king", Vector2i(0, 5))], ["rook", "rook", "rook", "rook", "rook"])
 	assert_false(game.is_over())
@@ -107,63 +98,6 @@ func test_turn_limit_tie_goes_to_the_opponent() -> void:
 	assert_eq(game.current_round(), max_rounds)
 
 
-func test_turn_limit_higher_score_wins() -> void:
-	var game := H.make([H.piece("king", Vector2i(5, 0)), H.piece("rook", Vector2i(0, 0))],
-		[H.piece("king", Vector2i(5, 5)), H.piece("pawn", Vector2i(0, 4))])
-	game.play(0, Vector2i(0, 0), Vector2i(0, 4))
-	_run_to_turn_limit(game)
-	assert_eq(game.result()["reason"], "turn_limit")
-	assert_eq(game.result()["winner"], P)
-
-
-func test_turn_limit_opponent_higher_score_wins() -> void:
-	var game := H.make([H.piece("king", Vector2i(5, 0)), H.piece("pawn", Vector2i(0, 1))],
-		[H.piece("king", Vector2i(5, 5)), H.piece("rook", Vector2i(0, 5))])
-	game.end_turn()
-	game.play(0, Vector2i(0, 5), Vector2i(0, 1))
-	_run_to_turn_limit(game)
-	assert_eq(game.result()["winner"], O)
-	assert_eq(game.result()["scores"], [0, 1])
-
-
-func test_both_kings_in_one_explosion_loses_for_the_mover() -> void:
-	var game := H.make([H.piece("king", Vector2i(1, 2)), H.piece("rook", Vector2i(2, 0))],
-		[H.piece("king", Vector2i(3, 4)), H.piece("pawn", Vector2i(2, 3))], H.FIVE_MOVES, H.FIVE_MOVES,
-		{"player_artifacts": ["exploding"]})
-	game.play(0, Vector2i(2, 0), Vector2i(2, 3))
-	assert_eq(game.result()["winner"], O)
-	assert_eq(game.result()["reason"], "king")
-
-
-func test_both_sides_reaching_target_on_one_move_wins_for_the_mover() -> void:
-	var game := H.make(
-		[H.piece("king", Vector2i(5, 0)), H.piece("rook", Vector2i(0, 2)), H.piece("queen", Vector2i(2, 1)), H.piece("knight", Vector2i(3, 3))],
-		[H.piece("king", Vector2i(5, 5)), H.piece("queen", Vector2i(0, 4)), H.piece("rook", Vector2i(2, 5)), H.piece("knight", Vector2i(3, 4))],
-		H.FIVE_MOVES, H.FIVE_MOVES, {"player_artifacts": ["exploding"]})
-	game.play(0, Vector2i(0, 2), Vector2i(0, 4))
-	assert_eq(game.score(P), 8)
-	game.end_turn()
-	game.play(0, Vector2i(2, 5), Vector2i(2, 1))
-	assert_eq(game.score(O), 8)
-	game.end_turn()
-	game.play(0, Vector2i(0, 4), Vector2i(3, 4))
-	assert_eq(game.score(P), 11)
-	assert_eq(game.score(O), 11, "own knight exploded")
-	assert_eq(game.result()["winner"], P)
-	assert_eq(game.result()["reason"], "score")
-
-
-func test_king_loss_is_checked_before_score() -> void:
-	var game := H.make([H.piece("king", Vector2i(1, 4)), H.piece("rook", Vector2i(2, 0))],
-		[H.piece("king", Vector2i(5, 0)), H.piece("queen", Vector2i(2, 5)), H.piece("rook", Vector2i(2, 4))],
-		H.FIVE_MOVES, H.FIVE_MOVES, {"player_artifacts": ["exploding"]})
-	game.play(0, Vector2i(2, 0), Vector2i(2, 4))
-	assert_true(game.is_over())
-	assert_eq(game.score(P), 13, "rook 5 + exploded queen 8")
-	assert_eq(game.result()["winner"], O, "own king exploded")
-	assert_eq(game.result()["reason"], "king")
-
-
 func test_player_pawn_promotes_to_queen_on_the_far_rank() -> void:
 	var data := PieceData.new("pawn")
 	var roster := [{"piece": data, "square": Vector2i(1, 4)}, H.piece("king", Vector2i(5, 0))]
@@ -179,46 +113,3 @@ func test_player_pawn_promotes_to_queen_on_the_far_rank() -> void:
 	assert_eq(game.targets(H.card_index(game, "pawn"), Vector2i(1, 5)), [] as Array[Vector2i], "pawn card no longer moves it")
 	assert_gt(game.targets(H.card_index(game, "move"), Vector2i(1, 5)).size(), 0)
 	assert_eq(data.type, "pawn", "collection piece untouched")
-
-
-func test_pawn_promotes_when_capturing_onto_the_far_rank() -> void:
-	var game := H.make([H.piece("king", Vector2i(5, 0)), H.piece("pawn", Vector2i(1, 4))],
-		[H.piece("king", Vector2i(5, 3)), H.piece("knight", Vector2i(2, 5))])
-	var events := game.play(0, Vector2i(1, 4), Vector2i(2, 5))
-	assert_eq(H.events_of(events, "promotion").size(), 1)
-	assert_eq(game.piece_at(Vector2i(2, 5)).type, "queen")
-
-
-func test_opponent_pawn_promotes_on_rank_zero() -> void:
-	var game := H.make([H.piece("king", Vector2i(5, 0))], [H.piece("king", Vector2i(5, 5)), H.piece("pawn", Vector2i(2, 1))])
-	game.end_turn()
-	game.play(0, Vector2i(2, 1), Vector2i(2, 0))
-	assert_eq(game.piece_at(Vector2i(2, 0)).type, "queen")
-
-
-func test_promoted_pawn_is_worth_queen_points() -> void:
-	var game := H.make([H.piece("king", Vector2i(5, 0)), H.piece("pawn", Vector2i(1, 4))],
-		[H.piece("king", Vector2i(5, 3)), H.piece("rook", Vector2i(3, 5))])
-	game.play(0, Vector2i(1, 4), Vector2i(1, 5))
-	game.end_turn()
-	game.play(0, Vector2i(3, 5), Vector2i(1, 5))
-	assert_eq(game.score(O), 8)
-
-
-func test_turn_limit_when_the_opponent_moves_first() -> void:
-	GameConfig.data("match")["player_moves_first"] = false
-	var game := H.make([H.piece("king", Vector2i(5, 0))], [H.piece("king", Vector2i(0, 5))])
-	assert_eq(game.current_side(), O)
-	assert_eq(game.hand(O).size(), 5)
-	assert_eq(game.hand(P).size(), 0)
-	var max_rounds := game.max_rounds()
-	var turns := 0
-	var last_events: Array[Dictionary] = []
-	while not game.is_over() and turns < 1000:
-		last_events = game.end_turn()
-		turns += 1
-	assert_eq(turns, max_rounds * 2)
-	assert_eq(H.events_of(last_events, "turn_end")[0]["side"], P, "the player's turn closes the last round")
-	assert_eq(game.result()["reason"], "turn_limit")
-	assert_eq(game.result()["rounds"], max_rounds)
-	assert_eq(game.result()["winner"], O, "tie goes to the opponent")

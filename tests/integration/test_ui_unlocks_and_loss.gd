@@ -5,7 +5,6 @@ extends GutTest
 
 const UiDriver := preload("res://tests/integration/ui_helpers/ui_driver.gd")
 const REAL_META_PATH := "user://meta.json"
-const RunEndScreen := preload("res://scripts/ui/screens/run_end_screen.gd")
 ## Start screen tiles: piece pool options 0-3, then piece sets 4-7 (Standard, Fire, ...).
 ## The Fire tile on the piece set screen (D100).
 const FIRE_TILE := 1

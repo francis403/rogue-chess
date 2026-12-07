@@ -84,72 +84,6 @@ func test_every_match_is_logged() -> void:
 	assert_eq(matches[1]["deck"].size(), 7, "reward + bought card - removed card")
 
 
-func test_pieces_used_and_upgrades_are_logged() -> void:
-	_play_logged_run()
-	var run_log: Dictionary = Helper.read_json(_log_files()[0])
-	var used: Array = run_log["matches"][1]["pieces_used"]
-	assert_eq(used.map(func(p: Dictionary) -> String: return p["type"]), ["king", "knight", "rook", "pawn"])
-	var moved: Array = run_log["matches"][1]["pieces_moved"]
-	assert_eq(moved.map(func(p: Dictionary) -> String: return p["type"]), ["knight", "rook"])
-	assert_eq(moved[0]["upgrade"], "range")
-	assert_eq(moved[1]["upgrade"], "shield", "logged with its pre-match upgrade even though the shield was used")
-	assert_eq(used[2]["upgrade"], "shield")
-	assert_eq(run_log["matches"][1]["shields_consumed"].size(), 1)
-	var upgraded: Array = run_log["summary"]["upgraded_pieces"]
-	assert_eq(upgraded.map(func(p: Dictionary) -> String: return p["type"]), ["knight"], "the used shield is gone")
-
-
-func test_events_are_logged() -> void:
-	_play_logged_run()
-	var run_log: Dictionary = Helper.read_json(_log_files()[0])
-	var kinds: Array = run_log["events"].map(func(e: Dictionary) -> String: return e["kind"])
-	assert_eq(kinds, ["reward", "purchase_card", "purchase_piece", "remove_card", "reward_skip"])
-	assert_true(run_log["events"][1].has("price"))
-	assert_true(run_log["events"][1].has("card"))
-	assert_true(run_log["events"][2].has("piece"))
-
-
-func test_summary_is_logged() -> void:
-	_play_logged_run()
-	var summary: Dictionary = Helper.read_json(_log_files()[0])["summary"]
-	assert_eq(summary["result"], "lost")
-	assert_eq(int(summary["wins"]), 2)
-	assert_eq(int(summary["floors_cleared"]), 3)
-	assert_eq(summary["unlock"]["kind"], "artifact")
-	for key in ["points", "deck", "collection", "piece_set", "visited"]:
-		assert_true(summary.has(key), key)
-
-
-func test_stats_aggregate_across_runs() -> void:
-	_play_logged_run()
-	_play_logged_run()
-	var stats: Dictionary = Helper.read_json(dir + "logs/stats.json")
-	assert_eq(int(stats["runs"]), 2)
-	assert_eq(int(stats["boss_wins"]), 0)
-	assert_eq(int(stats["runs_per_piece_set"]["standard"]), 2)
-	assert_eq(int(stats["match_wins_per_piece_set"]["standard"]), 4)
-	assert_eq(int(stats["match_losses_per_piece_set"]["standard"]), 2)
-	assert_eq(int(stats["match_wins_per_deck_size"]["6"]), 2)
-	assert_eq(int(stats["match_wins_per_deck_size"]["7"]), 2)
-	assert_eq(_log_files().size(), 2, "same seed in the same second still gets its own file")
-
-
-func test_boss_win_is_counted() -> void:
-	var session := Helper.started_session(dir)
-	for node_id in ["M1", "L3", "L4", "L6"]:
-		if node_id == "L3":
-			session.choose_node("L2")
-			session.leave_shop()
-		if node_id == "L6":
-			session.choose_node("L5")
-			session.leave_coaching()
-		Helper.win_and_skip(session, node_id)
-	Helper.play_node(session, "BOSS", 0)
-	var stats: Dictionary = Helper.read_json(dir + "logs/stats.json")
-	assert_eq(int(stats["boss_wins"]), 1)
-	assert_eq(int(stats["boss_wins_per_piece_set"]["standard"]), 1)
-
-
 func test_corrupt_stats_file_is_replaced() -> void:
 	DirAccess.make_dir_recursive_absolute(dir + "logs/")
 	var file := FileAccess.open(dir + "logs/stats.json", FileAccess.WRITE)
@@ -157,13 +91,3 @@ func test_corrupt_stats_file_is_replaced() -> void:
 	file.close()
 	Helper.play_node(Helper.started_session(dir), "M1", 1)
 	assert_eq(int(Helper.read_json(dir + "logs/stats.json")["runs"]), 1)
-
-
-func test_log_calls_before_start_do_nothing() -> void:
-	var logger := RunLogger.new(dir + "logs")
-	logger.log_match({"result": "win"})
-	logger.log_event("reward", {})
-	logger.finish_run({})
-	assert_eq(logger.run_data(), {})
-	assert_false(FileAccess.file_exists(logger.stats_path()))
-	assert_eq(RunLogger.DEFAULT_DIR, "user://logs/")

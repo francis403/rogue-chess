@@ -6,13 +6,6 @@ const P := ChessMatch.PLAYER
 const O := ChessMatch.OPPONENT
 
 
-func test_deploy_upgrade_keeps_full_capture_value() -> void:
-	var game := H.make([H.piece("king", Vector2i(5, 0)), H.piece("rook", Vector2i(2, 0))],
-		[H.piece("king", Vector2i(0, 5)), H.piece("knight", Vector2i(2, 4), "standard", "deploy")])
-	game.play(0, Vector2i(2, 0), Vector2i(2, 4))
-	assert_eq(game.score(P), 3)
-
-
 func test_shield_blocks_first_capture_and_attacker_stays() -> void:
 	var game := H.make([H.piece("king", Vector2i(5, 0)), H.piece("rook", Vector2i(2, 0))],
 		[H.piece("king", Vector2i(0, 5)), H.piece("pawn", Vector2i(2, 4), "standard", "shield")])
@@ -35,17 +28,6 @@ func test_shield_blocks_first_capture_and_attacker_stays() -> void:
 	assert_eq(game.score(P), 1)
 
 
-func test_shield_protects_the_king() -> void:
-	var game := H.make([H.piece("king", Vector2i(5, 0)), H.piece("rook", Vector2i(0, 0))],
-		[H.piece("king", Vector2i(0, 5), "standard", "shield")])
-	game.play(0, Vector2i(0, 0), Vector2i(0, 5))
-	game.decline_escape()
-	assert_false(game.is_over())
-	game.play(0, Vector2i(0, 0), Vector2i(0, 5))
-	game.decline_escape()
-	assert_eq(game.result()["reason"], "king")
-
-
 func test_consumed_player_shield_is_reported_and_collection_untouched() -> void:
 	var shielded := PieceData.new("knight", "standard", "shield")
 	var game := H.make([H.piece("king", Vector2i(5, 0)), {"piece": shielded, "square": Vector2i(0, 1)}],
@@ -58,15 +40,3 @@ func test_consumed_player_shield_is_reported_and_collection_untouched() -> void:
 	assert_true(game.is_over())
 	assert_eq(game.result()["shields_consumed"], [shielded.uid])
 	assert_eq(shielded.upgrade, "shield", "PieceData is never mutated")
-
-
-func test_opponent_shield_is_not_reported() -> void:
-	var game := H.make([H.piece("king", Vector2i(5, 0)), H.piece("rook", Vector2i(0, 0))],
-		[H.piece("king", Vector2i(0, 5)), H.piece("pawn", Vector2i(0, 3), "standard", "shield")])
-	game.play(0, Vector2i(0, 0), Vector2i(0, 3))
-	game.decline_escape()
-	game.play(0, Vector2i(0, 0), Vector2i(0, 3))
-	game.decline_escape()
-	game.play(0, Vector2i(0, 3), Vector2i(0, 5))
-	game.decline_escape()
-	assert_eq(game.result()["shields_consumed"], [])

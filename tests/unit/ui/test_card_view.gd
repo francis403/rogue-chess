@@ -14,26 +14,21 @@ func _card(upgrade: String, card_size: Vector2) -> CardView:
 	return view
 
 
-func _coin_rect(view: CardView) -> Rect2:
-	var r := CardView.COIN_RADIUS * view.size.x / CardView.SIZE.x
-	var at := Vector2.ONE * CardView.COIN_CENTRE * view.size.x / CardView.SIZE.x
-	return Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0)
-
-
 func test_ribbon_clears_the_coin_at_every_size() -> void:
 	for card_size: Vector2 in [CardView.SIZE, DECK_CARD]:
 		for upgrade in ["book", "hold", "cheaper"]:
 			var view := _card(upgrade, card_size)
-			var ribbon := view._ribbon_rect(Rect2(Vector2.ZERO, card_size))
+			await wait_process_frames(2)
+			var ribbon := view.ribbon_rect()
 			assert_true(ribbon.has_area())
-			assert_false(ribbon.intersects(_coin_rect(view)), "%s ribbon clears the coin at %s" % [upgrade, card_size])
+			assert_false(ribbon.intersects(view.coin_rect()), "%s ribbon clears the coin at %s" % [upgrade, card_size])
 			assert_true(Rect2(Vector2.ZERO, card_size).encloses(ribbon), "and stays on the card")
 
 
 func test_book_ribbon_sits_beside_the_coin_on_the_run_end_card() -> void:
 	var view := _card("book", DECK_CARD)
-	var ribbon := view._ribbon_rect(Rect2(Vector2.ZERO, DECK_CARD))
-	assert_lt(ribbon.position.y, _coin_rect(view).end.y, "top row, as in the hand")
+	await wait_process_frames(2)
+	assert_lt(view.ribbon_rect().position.y, view.coin_rect().end.y, "top row, as in the hand")
 
 
 func test_cost_coin_can_be_hidden() -> void:
@@ -41,6 +36,29 @@ func test_cost_coin_can_be_hidden() -> void:
 	assert_true(view.show_cost, "shown by default")
 	view.show_cost = false
 	assert_false(view.show_cost)
+	assert_false(view.get_node("%Coin").visible, "and the coin node hides")
+
+
+func test_a_long_name_wraps_to_two_lines_inside_the_card() -> void:
+	var view := CardView.create(CardData.new("bounty_hunter"))
+	add_child_autofree(view)
+	await wait_process_frames(2)
+	var name_label: Label = view.get_node("%Name")
+	assert_eq(name_label.get_line_count(), 2, "Bounty Hunter takes two lines")
+	var name_rect := Rect2(name_label.global_position - view.global_position, name_label.size)
+	assert_true(Rect2(Vector2.ZERO, view.size).encloses(name_rect), "inside the card")
+
+
+func test_mini_and_back_use_their_own_nodes() -> void:
+	var mini := CardView.create_mini(CardData.new("pawn"))
+	var back := CardView.create_back()
+	add_child_autofree(mini)
+	add_child_autofree(back)
+	await wait_process_frames(1)
+	assert_false(mini.get_node("%Bottom").visible, "a mini has no name row")
+	assert_true(mini.get_node("%Face").visible)
+	assert_true(back.get_node("%Back").visible, "a back shows its back")
+	assert_false(back.get_node("%Face").visible)
 
 
 func test_opponent_captures_use_their_own_sound_when_it_exists() -> void:

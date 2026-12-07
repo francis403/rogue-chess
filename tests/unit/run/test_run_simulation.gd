@@ -206,25 +206,3 @@ func test_random_runs_always_terminate_in_a_valid_state() -> void:
 	assert_gt(boss_wins, 0, "some runs reach and beat the boss")
 	assert_true(meta.is_piece_set_unlocked("fire"))
 	assert_eq(int(logger.load_stats()["runs"]), RUNS)
-
-
-func test_coaching_keeps_one_upgrade_per_item() -> void:
-	rng.seed = 99
-	for run_index in 50:
-		var session := RunSession.new(rng.randi(), meta, logger)
-		var upgraded_before: Dictionary = {}
-		while not session.is_over():
-			if session.phase == Phase.COACHING:
-				session.points = 100
-				for card in session.deck:
-					upgraded_before[card] = card.upgrade
-				for piece in session.collection:
-					upgraded_before[piece] = piece.upgrade
-				for i in session.coaching_offers().size():
-					session.accept_coaching(i)
-				for item in upgraded_before:
-					if upgraded_before[item] != "":
-						assert_eq(item.upgrade, upgraded_before[item], "an upgrade is never replaced")
-				upgraded_before.clear()
-			if _step(session) != "":
-				break

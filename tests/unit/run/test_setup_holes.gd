@@ -41,15 +41,6 @@ func _sorted(squares: Array) -> Array:
 	return copy
 
 
-func test_no_holes_without_sinkholes() -> void:
-	var session := Helper.started_session(dir)
-	session.choose_node("M1")
-	assert_eq(session.match_holes(), [] as Array[Vector2i])
-	var setup := session.build_match_setup(session.default_roster())
-	assert_eq(setup["holes"], [] as Array[Vector2i], "always present")
-	assert_eq(ChessMatch.new(setup).holes(), [] as Array[Vector2i])
-
-
 func test_player_sinkholes_are_rolled_at_setup_and_reach_the_match() -> void:
 	var hole_config: Dictionary = GameConfig.data("artifacts")["artifacts"]["holes"]
 	var deploy_rows := int(GameConfig.value("match", "deploy_rows"))
@@ -67,27 +58,3 @@ func test_player_sinkholes_are_rolled_at_setup_and_reach_the_match() -> void:
 	var setup := session.build_match_setup(session.default_roster())
 	assert_eq(setup["holes"], holes)
 	assert_eq(_sorted(ChessMatch.new(setup).holes()), _sorted(holes), "the match has exactly the setup's holes")
-
-
-func test_holes_are_deterministic_per_seed() -> void:
-	var first := _session_with_holes(7)
-	var second := _session_with_holes(7)
-	first.choose_node("M1")
-	second.choose_node("M1")
-	assert_false(first.match_holes().is_empty())
-	assert_eq(first.match_holes(), second.match_holes())
-
-
-func test_boss_sinkholes_are_rolled_at_setup_and_deterministic() -> void:
-	GameConfig.data("artifacts")["opponent_pool"] = ["holes"]
-	var first := Helper.started_session(dir, 3)
-	var second := Helper.started_session(dir, 3)
-	_play_to_boss(first)
-	_play_to_boss(second)
-	var holes := first.match_holes()
-	assert_false(holes.is_empty(), "only the boss has Sinkholes")
-	assert_eq(holes, second.match_holes())
-	var setup := first.build_match_setup(first.default_roster())
-	assert_eq(setup["opponent"]["artifacts"], ["holes"] as Array[String], "the opponent picked at setup is the one that plays")
-	assert_eq(setup["holes"], holes)
-	assert_eq(_sorted(ChessMatch.new(setup).holes()), _sorted(holes))

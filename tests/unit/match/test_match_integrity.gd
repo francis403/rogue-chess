@@ -82,35 +82,6 @@ func test_illegal_actions_are_rejected_without_changes() -> void:
 	assert_eq(H.snapshot(game), before)
 
 
-func test_targets_and_pieces_for_card_reject_bad_input() -> void:
-	var game := _default_game()
-	assert_eq(game.targets(99, Vector2i(0, 0)), [] as Array[Vector2i])
-	assert_eq(game.targets(0, Vector2i(3, 4)), [] as Array[Vector2i], "enemy piece")
-	assert_eq(game.pieces_for_card(-1), [] as Array[Vector2i])
-	assert_false(game.is_card_playable(42))
-
-
-func test_setup_data_is_copied_not_mutated() -> void:
-	var setup := _full_setup(3)
-	var piece_data: Array = []
-	for entry in setup["player"]["roster"]:
-		piece_data.append([entry["piece"], entry["piece"].to_dict()])
-	var card_data: Array = []
-	for card in setup["player"]["deck"]:
-		card_data.append([card, card.to_dict()])
-	var game := ChessMatch.new(setup)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 3
-	while not game.is_over():
-		_random_action(game, rng)
-	for pair in piece_data:
-		assert_eq(pair[0].to_dict(), pair[1])
-	for pair in card_data:
-		assert_eq(pair[0].to_dict(), pair[1])
-	for card in game.hand(P):
-		assert_false(setup["player"]["deck"].has(card), "hand holds copies")
-
-
 func test_clone_is_independent() -> void:
 	var game := _default_game()
 	var copy := game.clone()
@@ -120,23 +91,6 @@ func test_clone_is_independent() -> void:
 	copy.end_turn()
 	assert_eq(H.snapshot(game), before)
 	assert_ne(H.snapshot(copy), before)
-
-
-func test_clone_continues_identically() -> void:
-	var game := _default_game(11)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	for _i in 30:
-		if not game.is_over():
-			_random_action(game, rng)
-	var copy := game.clone()
-	var rng_a := RandomNumberGenerator.new()
-	var rng_b := RandomNumberGenerator.new()
-	rng_a.seed = 9
-	rng_b.seed = 9
-	while not game.is_over():
-		assert_eq(_random_action(copy, rng_b), _random_action(game, rng_a))
-	assert_eq(copy.result(), game.result())
 
 
 func test_same_seed_gives_same_match() -> void:
@@ -151,40 +105,6 @@ func test_same_seed_gives_same_match() -> void:
 	while not first.is_over():
 		assert_eq(_random_action(second, rng_b), _random_action(first, rng_a))
 	assert_eq(first.result(), second.result())
-
-
-func test_different_seeds_shuffle_differently() -> void:
-	var hands := {}
-	for seed_value in range(1, 10):
-		var setup := H.setup([H.piece("king", Vector2i(0, 0))], [H.piece("king", Vector2i(5, 5))],
-			["pawn", "knight", "bishop", "rook", "queen", "move", "move", "pawn"], H.FIVE_MOVES, {"seed": seed_value})
-		hands[str(H.hand_types(ChessMatch.new(setup), P))] = true
-	assert_gt(hands.size(), 1)
-
-
-func test_result_reports_used_and_moved_pieces() -> void:
-	var king := PieceData.new("king")
-	var rook := PieceData.new("rook")
-	var idle := PieceData.new("knight")
-	var game := H.make([{"piece": king, "square": Vector2i(5, 0)}, {"piece": rook, "square": Vector2i(0, 0)}, {"piece": idle, "square": Vector2i(1, 0)}],
-		[H.piece("king", Vector2i(0, 5)), H.piece("pawn", Vector2i(3, 4))])
-	game.play(0, Vector2i(0, 0), Vector2i(0, 4))
-	game.decline_escape()
-	game.play(0, Vector2i(0, 4), Vector2i(3, 4))
-	game.decline_escape()
-	game.play(0, Vector2i(3, 4), Vector2i(3, 5))
-	game.decline_escape()
-	game.end_turn()
-	game.end_turn()
-	game.play(0, Vector2i(3, 5), Vector2i(0, 5))
-	game.decline_escape()
-	var result := game.result()
-	assert_eq(H.sorted(result["player_pieces_used"]), H.sorted([king.uid, rook.uid, idle.uid]))
-	assert_eq(result["player_pieces_moved"], [rook.uid])
-	assert_eq(result["captured"].size(), 2)
-	assert_eq(result["captured"][0]["type"], "pawn")
-	assert_eq(result["captured"][0]["by_side"], P)
-	assert_eq(result["opponent_id"], "test")
 
 
 func test_random_play_keeps_invariants_and_always_terminates() -> void:

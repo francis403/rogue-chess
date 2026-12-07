@@ -338,7 +338,7 @@ Behaviour:
   - `king_exposure_weight` per square a queen standing on the king's square could reach (open lines around the king).
 - `evaluate`: ±`win_score` once the match is over; else `score_weight` × score difference + per side (own − enemy): `material_weight` × `value()`, `shield_bonus` per active shield, `advance_weight` × ranks advanced (non-king pieces), `escape_energy_weight` × the other side's `escape_penalty` (energy it loses next turn; so making the enemy escape is worth something and escaping costs), `sap_weight` × the other side's `sap_penalty` (D123, the same idea for Sap), − `mark_weight` × `mark_bonus()` per own marked non-king piece (a Mark on a king is worth nothing: its capture wins anyway), and a burning piece costs `burn_pending_factor` × (`score_weight` + `material_weight`) × its value (it will burn out into enemy points).
 - Weights: `config/ai.json` (`move_delay_seconds` is for the UI only).
-- Speed (debug build, measured by the sim and `test_depth_two_decisions_are_fast`): depth 2 ≈ 2.0–2.3 ms average, ≈ 20–25 ms worst case per decision over 100 simulated runs incl. Medieval runs (engine `clone()` + `play()` is about half of it).
+- Speed (debug build, measured by the sim): depth 2 ≈ 2.0–2.3 ms average, ≈ 20–25 ms worst case per decision over 100 simulated runs incl. Medieval runs (engine `clone()` + `play()` is about half of it).
 
 ### Sim bot
 

@@ -1,0 +1,30 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/widgets/card_view.tscn" id="1"]
+
+[node name="CardView" instance=ExtResource("1")]
+custom_minimum_size = Vector2(40, 56)
+
+[node name="Glyph" parent="Face" index="2"]
+anchor_left = 0.1
+anchor_top = 0.3143
+anchor_right = 0.9
+anchor_bottom = 0.8857
+
+[node name="Coin" parent="Face" index="3"]
+anchor_left = 0.05
+anchor_top = 0.0357
+anchor_right = 0.482
+anchor_bottom = 0.3443
+
+[node name="Ribbon" parent="Face" index="4"]
+visible = false
+
+[node name="EffectTag" parent="Face" index="5"]
+visible = false
+
+[node name="Bottom" parent="Face" index="6"]
+visible = false
+
+[node name="Rare" parent="Face" index="7"]
+visible = false

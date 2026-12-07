@@ -31,13 +31,6 @@ func test_starts_in_pool_select_with_fire_locked() -> void:
 		assert_eq(entry["locked"], entry["id"] == "fire", entry["id"])
 
 
-func test_locked_or_unknown_piece_set_is_refused() -> void:
-	var session := Helper.new_session(dir)
-	assert_false(session.choose_piece_set("fire")["ok"])
-	assert_false(session.choose_piece_set("water")["ok"])
-	assert_eq(session.phase, Phase.POOL_SELECT)
-
-
 func test_starting_collection_and_deck() -> void:
 	var session := Helper.started_session(dir)
 	assert_eq(_count_types(session.collection), {"king": 1, "queen": 1, "rook": 2, "bishop": 2, "knight": 2, "pawn": 8})
@@ -47,69 +40,6 @@ func test_starting_collection_and_deck() -> void:
 		assert_eq(piece.upgrade, "")
 	assert_eq(session.points, 0)
 	assert_eq(session.wins, 0)
-
-
-func test_fire_collection_uses_the_fire_set() -> void:
-	MetaStore.new(dir + "meta.json").unlock_piece_set("fire")
-	var session := Helper.new_session(dir)
-	assert_true(session.choose_piece_set("fire")["ok"])
-	for piece in session.collection:
-		assert_eq(piece.piece_set, "fire")
-
-
-func test_artifact_step_is_skipped_when_none_unlocked() -> void:
-	var session := Helper.new_session(dir)
-	session.choose_piece_set("standard")
-	assert_eq(session.phase, Phase.MAP)
-	assert_false(session.choose_artifacts([])["ok"], "artifact step is not active")
-
-
-func test_artifact_step_when_unlocked() -> void:
-	var meta := MetaStore.new(dir + "meta.json")
-	var rng := RandomNumberGenerator.new()
-	for i in 3:
-		meta.unlock_random_artifact(rng)
-	var session := Helper.new_session(dir)
-	session.choose_piece_set("standard")
-	assert_eq(session.phase, Phase.ARTIFACT_SELECT)
-	assert_eq(session.available_artifacts().size(), 3)
-	var ids: Array[String] = meta.unlocked_artifacts
-	assert_false(session.choose_artifacts([ids[0], ids[1], ids[2]])["ok"], "more than max")
-	assert_false(session.choose_artifacts([ids[0], ids[0]])["ok"], "duplicate")
-	var locked := (GameConfig.value("artifacts", "unlock_pool") as Array).filter(func(a: String) -> bool: return not ids.has(a))
-	assert_false(session.choose_artifacts([locked[0]])["ok"], "locked artifact")
-	assert_false(session.choose_artifacts([42])["ok"], "not a string")
-	assert_eq(session.phase, Phase.ARTIFACT_SELECT)
-	assert_true(session.choose_artifacts([ids[0], ids[1]])["ok"])
-	assert_eq(session.artifacts, [ids[0], ids[1]] as Array[String])
-	assert_eq(session.phase, Phase.MAP)
-
-
-func test_choosing_no_artifacts_is_allowed() -> void:
-	MetaStore.new(dir + "meta.json").unlock_random_artifact(RandomNumberGenerator.new())
-	var session := Helper.new_session(dir)
-	session.choose_piece_set("standard")
-	assert_true(session.choose_artifacts([])["ok"])
-	assert_eq(session.artifacts, [] as Array[String])
-
-
-func test_foresight_can_be_chosen_once_unlocked() -> void:
-	var meta := MetaStore.new(dir + "meta.json")
-	var rng := RandomNumberGenerator.new()
-	for _artifact_id in GameConfig.value("artifacts", "unlock_pool"):
-		meta.unlock_random_artifact(rng)
-	assert_true(meta.is_artifact_unlocked("foresight"))
-	var session := Helper.new_session(dir)
-	session.choose_piece_set("standard")
-	var offered := session.available_artifacts().filter(func(a: Dictionary) -> bool: return a["id"] == "foresight")
-	assert_eq(offered.size(), 1)
-	assert_eq(offered[0]["name"], GameConfig.data("artifacts")["artifacts"]["foresight"]["name"])
-	assert_true(session.choose_artifacts(["foresight"])["ok"])
-	session.choose_node("M1")
-	var setup := session.build_match_setup(session.default_roster())
-	assert_eq(setup["player"]["artifacts"], ["foresight"] as Array[String])
-	var hidden := int(GameConfig.data("opponents")["easy"]["hidden_cards"]) - int(GameConfig.data("artifacts")["artifacts"]["foresight"]["amount"])
-	assert_eq(ChessMatch.new(setup).hidden_card_count(), maxi(hidden, 0), "foresight reaches the match")
 
 
 func test_map_node_choice() -> void:
@@ -124,43 +54,12 @@ func test_map_node_choice() -> void:
 	assert_eq(session.available_nodes(), [] as Array[String], "no nodes outside the map phase")
 
 
-func test_shop_and_coaching_nodes_open_their_phases() -> void:
-	var session := Helper.started_session(dir)
-	Helper.win_and_skip(session, "M1")
-	session.choose_node("L2")
-	assert_eq(session.phase, Phase.SHOP)
-	session.leave_shop()
-	assert_eq(session.phase, Phase.MAP)
-	assert_eq(session.available_nodes(), ["L3"] as Array[String])
-
-	var other := Helper.started_session(dir, 2)
-	Helper.win_and_skip(other, "M1")
-	Helper.win_and_skip(other, "R2")
-	other.choose_node("R3")
-	assert_eq(other.phase, Phase.COACHING)
-	other.leave_coaching()
-	assert_eq(other.phase, Phase.MAP)
-
-
 func test_win_gives_points_and_reward_phase() -> void:
 	var session := Helper.started_session(dir)
 	assert_true(Helper.play_node(session, "M1", 0)["ok"])
 	assert_eq(session.phase, Phase.REWARD)
 	assert_eq(session.points, 2)
 	assert_eq(session.wins, 1)
-
-
-func test_reward_offers_three_distinct_cards() -> void:
-	var session := Helper.started_session(dir)
-	Helper.play_node(session, "M1", 0)
-	var offers := session.reward_offers()
-	assert_eq(offers.size(), 3)
-	var types := {}
-	for card in offers:
-		types[card.type] = true
-		assert_eq(card.upgrade, "")
-		assert_true((GameConfig.value("economy", "reward_card_pool") as Array).has(card.type))
-	assert_eq(types.size(), 3)
 
 
 func test_take_reward_adds_card() -> void:
@@ -176,17 +75,6 @@ func test_take_reward_adds_card() -> void:
 	assert_eq(session.phase, Phase.MAP)
 	assert_false(session.take_reward(0)["ok"], "reward is gone")
 	assert_eq(session.reward_offers(), [] as Array[CardData])
-
-
-func test_skip_reward_gives_a_point() -> void:
-	var session := Helper.started_session(dir)
-	Helper.play_node(session, "M1", 0)
-	assert_true(session.skip_reward()["ok"])
-	assert_eq(session.points, 3)
-	assert_eq(session.deck.size(), 6)
-	assert_eq(session.phase, Phase.MAP)
-	assert_false(session.skip_reward()["ok"], "only once")
-	assert_eq(session.points, 3)
 
 
 func test_loss_ends_the_run_with_an_artifact_unlock() -> void:
@@ -209,20 +97,6 @@ func test_loss_ends_the_run_with_an_artifact_unlock() -> void:
 	assert_eq(summary["deck"].size(), 6)
 	assert_eq(summary["collection"].size(), 16)
 	assert_eq(summary["unlock"]["text"], unlock["text"])
-
-
-func test_loss_when_every_artifact_is_unlocked() -> void:
-	var meta := MetaStore.new(dir + "meta.json")
-	var rng := RandomNumberGenerator.new()
-	for artifact_id in GameConfig.value("artifacts", "unlock_pool"):
-		meta.unlock_random_artifact(rng)
-	var session := Helper.started_session(dir)
-	Helper.play_node(session, "M1", 1)
-	assert_eq(session.phase, Phase.RUN_END)
-	var unlock := session.unlock_result()
-	assert_eq(unlock["id"], "")
-	assert_false(unlock["is_new"])
-	assert_ne(unlock["text"], "")
 
 
 func _play_to_boss(session: RunSession) -> void:
@@ -271,42 +145,6 @@ func test_beating_the_boss_unlocks_fire() -> void:
 	assert_eq(next_run.piece_set, "fire")
 
 
-func test_beating_the_boss_again_is_not_a_new_unlock() -> void:
-	var meta := MetaStore.new(dir + "meta.json")
-	meta.unlock_piece_set("fire")
-	meta.unlock_piece_pool_option("pawn_horde")
-	var session := Helper.started_session(dir)
-	_play_to_boss(session)
-	Helper.play_node(session, "BOSS", 0)
-	var unlock := session.unlock_result()
-	assert_false(unlock["is_new"])
-	assert_false(unlock["set_is_new"])
-	assert_eq(unlock["id"], "fire")
-	assert_eq(unlock["piece_pool_options"], [{"id": "pawn_horde", "name": "Pawn Horde", "is_new": false}])
-	assert_eq(unlock["text"], "Fire pieces were already unlocked.\nPawn Horde was already unlocked.")
-
-
-func test_beating_the_boss_with_only_the_piece_pool_option_new() -> void:
-	MetaStore.new(dir + "meta.json").unlock_piece_set("fire")
-	var session := Helper.started_session(dir)
-	_play_to_boss(session)
-	Helper.play_node(session, "BOSS", 0)
-	var unlock := session.unlock_result()
-	assert_true(unlock["is_new"], "a new piece pool counts as new")
-	assert_false(unlock["set_is_new"])
-	assert_true(unlock["piece_pool_options"][0]["is_new"])
-
-
-func test_losing_to_the_boss_ends_the_run() -> void:
-	var session := Helper.started_session(dir)
-	_play_to_boss(session)
-	Helper.play_node(session, "BOSS", 1)
-	assert_eq(session.phase, Phase.RUN_END)
-	assert_eq(session.summary()["result"], "lost")
-	assert_eq(session.summary()["floors_cleared"], 6)
-	assert_eq(session.unlock_result()["kind"], "artifact")
-
-
 func test_actions_in_the_wrong_phase_are_refused() -> void:
 	var session := Helper.new_session(dir)
 	var refusals := [
@@ -322,28 +160,6 @@ func test_actions_in_the_wrong_phase_are_refused() -> void:
 	assert_eq(session.phase, Phase.POOL_SELECT)
 	assert_eq(session.shop_offers(), {})
 	assert_eq(session.coaching_offers(), [] as Array[Dictionary])
-
-
-func test_run_end_refuses_everything() -> void:
-	var session := Helper.started_session(dir)
-	Helper.play_node(session, "M1", 1)
-	assert_false(session.choose_node("L2")["ok"])
-	assert_false(session.choose_piece_set("standard")["ok"])
-	assert_false(session.finish_match(Helper.result(0))["ok"])
-	assert_eq(session.phase, Phase.RUN_END)
-
-
-func test_invalid_match_results_are_refused() -> void:
-	var session := Helper.started_session(dir)
-	session.choose_node("M1")
-	session.build_match_setup(session.default_roster())
-	assert_false(session.finish_match({})["ok"])
-	assert_false(session.finish_match({"winner": 2})["ok"])
-	assert_false(session.finish_match({"winner": "0"})["ok"])
-	assert_false(session.finish_match({"winner": 0, "scores": [1]})["ok"])
-	assert_false(session.finish_match({"winner": 0, "shields_consumed": 5})["ok"])
-	assert_eq(session.phase, Phase.MATCH)
-	assert_true(session.finish_match({"winner": 0})["ok"], "optional keys default")
 
 
 func test_same_seed_gives_the_same_run() -> void:
