@@ -46,6 +46,11 @@ func show_title() -> void:
 	screen_requested.emit(TITLE)
 
 
+## The Compendium (docs/specs/compendium.md): no run is created.
+func show_compendium() -> void:
+	screen_requested.emit("COMPENDIUM")
+
+
 ## Leaves the current run without finishing it (settings panel, after a confirm).
 ## RunSession has no abandon action: the run is simply dropped, nothing is logged
 ## or unlocked, and the title starts the next one.

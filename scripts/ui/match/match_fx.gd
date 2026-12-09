@@ -125,6 +125,8 @@ func apply(events: Array[Dictionary]) -> void:
 			"burn_out":
 				await _animate_burn_out(event)
 			"promotion":
+				# A promoted pawn can bring a type the run never had (Pawn Horde has no queen).
+				Game.unlocks().mark_seen("pieces", [event["piece_type"]])
 				await _animate_promotion(event)
 			"start_bonus":
 				_on_start_bonus(event)
@@ -333,6 +335,8 @@ func _on_card_played(event: Dictionary, events: Array[Dictionary], index: int) -
 		view.energy_label.text = "%d / %d energy" % [event["energy"], game.max_energy(PLAYER)]
 		return
 	view.turn_caption.text = "%s plays %s" % [names[OPPONENT], Ui.piece_name(event["card_type"])]
+	# Played face up, so the Compendium counts it as seen.
+	Game.unlocks().mark_seen("cards", [event["card_type"]])
 	view.opponent_hand.remove_card(event["card_uid"])
 	view.opponent_energy.animate_to(event["energy"], Motion.time("pip"))
 	await _reveal_opponent_card(event, events, index)

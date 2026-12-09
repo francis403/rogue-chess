@@ -17,10 +17,12 @@ const SCREENS := {
 	"SHOP": preload("res://scenes/screens/shop_screen.tscn"),
 	"COACHING": preload("res://scenes/screens/coaching_screen.tscn"),
 	"RUN_END": preload("res://scenes/screens/run_end_screen.tscn"),
+	"COMPENDIUM": preload("res://scenes/screens/compendium_screen.tscn"),
 }
 const HUD_SCREENS := ["MAP", "MATCH_SETUP", "MATCH", "REWARD", "SHOP", "COACHING"]
-## The match uses Esc to cancel a selection, so Esc never opens settings there.
-const ESC_OWNERS := ["MATCH"]
+## The match uses Esc to cancel a selection and the Compendium to go back, so
+## Esc never opens settings there.
+const ESC_OWNERS := ["MATCH", "COMPENDIUM"]
 ## Keys that move keyboard focus; a focus change right after one ticks softly.
 const NAV_ACTIONS := [&"ui_left", &"ui_right", &"ui_up", &"ui_down", &"ui_focus_next", &"ui_focus_prev"]
 ## A focus change this soon after a navigation key counts as caused by it.

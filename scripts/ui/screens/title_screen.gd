@@ -1,5 +1,5 @@
 extends Control
-## Title: the lockup (piece row, title, tagline), New Game / Settings / Quit, and
+## Title: the lockup (piece row, title, tagline), New Game / Compendium / Settings / Quit, and
 ## what has been unlocked so far, over the TitleBackdrop. The piece row drops in
 ## one piece at a time with a soft wood knock as it lands (a plain fade with
 ## reduced motion). Idle: a slow light sweep crosses the title and the row
@@ -39,6 +39,11 @@ func _ready() -> void:
 	new_game.set_meta("sfx", "ui_confirm")
 	Ui.connect_once(new_game, func() -> void: Game.new_run())
 	column.add_child(Ui.centered(new_game))
+	var compendium := Ui.button("Compendium", "QuietButton")
+	compendium.custom_minimum_size = Vector2(280, Metrics.BUTTON_HEIGHT)
+	compendium.tooltip_text = "Every card, artifact and piece you have come across"
+	Ui.connect_once(compendium, Game.show_compendium)
+	column.add_child(Ui.centered(compendium))
 	var settings := Ui.button("Settings", "QuietButton")
 	settings.custom_minimum_size = Vector2(280, Metrics.BUTTON_HEIGHT)
 	settings.tooltip_text = "Volume, motion, display and controls (%s)" % A11y.key_label(&"rc_settings")

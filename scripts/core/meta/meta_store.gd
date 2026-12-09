@@ -10,6 +10,9 @@ var unlocked_piece_sets: Array[String] = []
 var unlocked_artifacts: Array[String] = []
 ## D99: saved as "unlocked_piece_pool_options"; a save without it keeps the defaults.
 var unlocked_piece_pool_options: Array[String] = []
+## Compendium: ids the player has come across, per kind ("cards", "artifacts",
+## "pieces"). Saved as "seen"; a save without it starts empty.
+var seen: Dictionary = {}
 
 
 func _init(file_path: String = DEFAULT_PATH) -> void:
@@ -27,6 +30,36 @@ func is_artifact_unlocked(artifact_id: String) -> bool:
 
 func is_piece_pool_option_unlocked(piece_pool_option_id: String) -> bool:
 	return unlocked_piece_pool_options.has(piece_pool_option_id)
+
+
+func is_seen(kind: String, id: String) -> bool:
+	return seen.has(kind) and (seen[kind] as Array).has(id)
+
+
+## Records the known `ids` of `kind` not seen before; saves once if any were new.
+## Returns true if anything was added. Unknown kinds and ids are ignored.
+func mark_seen(kind: String, ids: Array) -> bool:
+	if not seen.has(kind):
+		return false
+	var before: int = (seen[kind] as Array).size()
+	_merge_known(seen[kind], ids, known_ids(kind))
+	if (seen[kind] as Array).size() == before:
+		return false
+	save()
+	return true
+
+
+## Every id of `kind` in config order (the Compendium lists them all).
+static func known_ids(kind: String) -> Array[String]:
+	var ids: Array[String] = []
+	match kind:
+		"cards":
+			ids.assign(GameConfig.data("cards").keys())
+		"artifacts":
+			ids.assign(GameConfig.data("artifacts")["artifacts"].keys())
+		"pieces":
+			ids.assign(GameConfig.data("pieces").keys())
+	return ids
 
 
 ## Returns true if the set was newly unlocked.
@@ -69,6 +102,10 @@ func reset_to_defaults() -> void:
 	unlocked_piece_pool_options.clear()
 	for piece_pool_option_id in GameConfig.data("piece_pool_options")["default_unlocked"]:
 		unlocked_piece_pool_options.append(String(piece_pool_option_id))
+	seen.clear()
+	for kind in ["cards", "artifacts", "pieces"]:
+		var ids: Array[String] = []
+		seen[kind] = ids
 
 
 func load_from_disk() -> void:
@@ -82,6 +119,10 @@ func load_from_disk() -> void:
 	_merge_known(unlocked_piece_sets, saved.get("unlocked_piece_sets", []), _known_piece_sets())
 	_merge_known(unlocked_artifacts, saved.get("unlocked_artifacts", []), _artifact_pool())
 	_merge_known(unlocked_piece_pool_options, saved.get("unlocked_piece_pool_options", []), _known_piece_pool_options())
+	var saved_seen: Variant = saved.get("seen", {})
+	if saved_seen is Dictionary:
+		for kind: String in seen:
+			_merge_known(seen[kind], saved_seen.get(kind, []), known_ids(kind))
 
 
 func save() -> bool:
@@ -93,6 +134,7 @@ func save() -> bool:
 		"unlocked_piece_sets": unlocked_piece_sets,
 		"unlocked_artifacts": unlocked_artifacts,
 		"unlocked_piece_pool_options": unlocked_piece_pool_options,
+		"seen": seen,
 	}, "  "))
 	file.close()
 	return true

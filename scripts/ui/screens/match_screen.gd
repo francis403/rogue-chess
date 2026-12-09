@@ -275,6 +275,9 @@ func _sync_hand() -> void:
 	Ui.clear(_view.hand_row)
 	_card_views.clear()
 	var hand := game.hand(PLAYER)
+	# Cards a piece adds for the match (Bounty Hunter's Mark, Sapper's Sap) are
+	# first seen here, in the hand.
+	Game.unlocks().mark_seen("cards", hand.map(func(card: CardData) -> String: return card.type))
 	var is_my_turn := _view.is_player_turn()
 	var dealt := 0
 	for card_index in hand.size():

@@ -471,9 +471,12 @@ func sync_penalties() -> void:
 
 
 ## The opponent's hand as the player may see it. Returns the faces just revealed.
-## `hold_text`: see OpponentHand.show_hand.
+## `hold_text`: see OpponentHand.show_hand. Its face-up cards count as seen in
+## the Compendium; hidden ones never do.
 func sync_opponent_hand(hold_text: bool = false) -> Array[CardView]:
-	return opponent_hand.show_hand(game.visible_opponent_hand(), game.hidden_card_count(), hold_text)
+	var visible := game.visible_opponent_hand()
+	Game.unlocks().mark_seen("cards", visible.map(func(card: CardData) -> String: return card.type))
+	return opponent_hand.show_hand(visible, game.hidden_card_count(), hold_text)
 
 
 func set_hint(text: String, color: Color, title: String) -> void:
