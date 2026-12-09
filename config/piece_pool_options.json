@@ -21,7 +21,5 @@
 	  "extra_cards": ["seer", "jester", "bounty_hunter", "cat", "rock", "sapper"]
 	}
   },
-  "coming_soon": [
-	{ "name": "Communist", "desc": "No king or queen. You lose only on piece points." }
-  ]
+  "coming_soon": []
 }

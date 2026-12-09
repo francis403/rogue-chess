@@ -133,7 +133,7 @@ Spec: [specs/piece-type-select.md](specs/piece-type-select.md).
 - D93. The starting card deck keeps its rule (one card per non-king type + Move): Pawn Horde starts with Pawn + Move. `min_deck_size` only limits card removal.
 - D94. A boss win unlocks `piece_sets.json: boss_unlock` (Fire) and every `piece_pool_options.json: boss_unlock` id (Pawn Horde). Temporary; the trigger stays in config. `unlock_result()` keeps the piece-set keys and adds `set_is_new` and `piece_pool_options`.
 - D95. Any unlocked piece pool option goes with any unlocked piece set. Default and Standard are preselected (how the run starts: D100).
-- D96. Communist (`piece_pool_options.json: coming_soon`) and filler tiles up to `ux.json: start_select.tiles_per_row` (4) are locked placeholders; nothing of their rules is implemented.
+- D96. `coming_soon` piece pool options (`piece_pool_options.json`, empty since Communist was dropped) and filler tiles up to `ux.json: start_select.tiles_per_row` (4) are locked placeholders; nothing of their rules is implemented.
 - D97. Every piece pool option uses the same pool size, deploy budget, shop, coaching and opponents. A Pawn Horde may buy other pieces in the shop; Called Up is never offered on pawns (D86), so a pawns-only Horde gets no upgrade offer.
 - D98. The sim bot picks a random unlocked piece pool option and piece set.
 - D99. `meta.json` gains `unlocked_piece_pool_options`; a save without it loads the default piece pool options.

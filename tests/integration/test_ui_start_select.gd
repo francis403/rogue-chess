@@ -6,11 +6,11 @@ extends GutTest
 
 const UiDriver := preload("res://tests/integration/ui_helpers/ui_driver.gd")
 
-## Step 1 tiles: Default, Pawn Horde, Medieval (D101), Communist. Step 2: Standard, Fire, filler, filler.
+## Step 1 tiles: Default, Pawn Horde, Medieval (D101), filler. Step 2: Standard, Fire, filler, filler.
 const DEFAULT_TILE := 0
 const HORDE_TILE := 1
 const MEDIEVAL_TILE := 2
-const COMMUNIST_TILE := 3
+const FILLER_TILE := 3
 const STANDARD_TILE := 0
 const FIRE_TILE := 1
 
@@ -44,12 +44,12 @@ func test_locked_tiles_refuse_with_their_reason_and_change_nothing() -> void:
 	var status: Label = ui.screen()._status
 	ui.click(tiles[HORDE_TILE])
 	assert_eq(status.text, "Pawn Horde is locked: beat the boss to unlock it")
-	ui.click(tiles[COMMUNIST_TILE])
-	assert_eq(status.text, "Communist is coming soon: it can't be played yet")
+	ui.click(tiles[FILLER_TILE])
+	assert_eq(status.text, "More to come: this slot is locked until a later update")
 	ui.press_key(KEY_2)
 	assert_eq(status.text, "Pawn Horde is locked: beat the boss to unlock it", "2 refuses the locked tile too")
 	ui.press_key(KEY_4)
-	assert_eq(status.text, "Communist is coming soon: it can't be played yet", "4 refuses the coming-soon tile too")
+	assert_eq(status.text, "More to come: this slot is locked until a later update", "4 refuses the filler tile too")
 	assert_eq(Game.run.phase_name(), "POOL_SELECT")
 	assert_eq(Game.run.piece_pool_option, "")
 	ui.click(tiles[DEFAULT_TILE])
