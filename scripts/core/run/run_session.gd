@@ -138,6 +138,8 @@ func choose_piece_set(set_id: String, piece_pool_option_id: String = "") -> Dict
 	points = int(GameConfig.value("economy", "starting_points"))
 	_build_starting_collection()
 	_build_starting_deck()
+	_note_seen("pieces", collection.map(func(p: PieceData) -> String: return p.type))
+	_note_seen("cards", deck.map(func(c: CardData) -> String: return c.type))
 	logger.start_run(run_seed, piece_set, artifacts, piece_pool_option)
 	phase = Phase.MAP if available_artifacts().is_empty() else Phase.ARTIFACT_SELECT
 	return _ok()
@@ -183,6 +185,7 @@ func choose_artifacts(artifact_ids: Array) -> Dictionary:
 			return _fail("Artifact picked twice: %s" % artifact_id)
 		chosen.append(artifact_id)
 	artifacts = chosen
+	_note_seen("artifacts", artifacts)
 	logger.set_artifacts(artifacts)
 	phase = Phase.MAP
 	return _ok()
@@ -215,6 +218,10 @@ func choose_node(node_id: String) -> Dictionary:
 			phase = Phase.COACHING
 		_:
 			_opponent = _opponent_setup(map.node(node_id)["opponent"])
+			_note_seen("pieces", _opponent["roster"].map(func(entry: Dictionary) -> String: return entry["piece"].type))
+			_note_seen("artifacts", _opponent["artifacts"])
+			# The match setup screen shows the opponent's whole deck face up.
+			_note_seen("cards", _opponent["deck"].map(func(card: CardData) -> String: return card.type))
 			_holes = _roll_holes()
 			_pool = _draw_pool()
 			phase = Phase.MATCH_SETUP
@@ -444,6 +451,7 @@ func finish_match(result: Dictionary) -> Dictionary:
 	_reward_offers.clear()
 	for card_type in _pick_distinct(_owned_card_pool(_card_pool(GameConfig.value("economy", "reward_card_pool"))), int(GameConfig.value("economy", "reward_choices"))):
 		_reward_offers.append(CardData.new(card_type))
+	_note_seen("cards", _reward_offers.map(func(c: CardData) -> String: return c.type))
 	phase = Phase.REWARD
 	return _ok()
 
@@ -984,6 +992,8 @@ func _end_run(result: String) -> void:
 func _artifact_unlock(artifact_id: String) -> Dictionary:
 	if artifact_id == "":
 		return {"kind": "artifact", "id": "", "is_new": false, "text": "Every artifact is already unlocked."}
+	# The run end screen reveals it.
+	_note_seen("artifacts", [artifact_id])
 	return {"kind": "artifact", "id": artifact_id, "is_new": true, "text": "New artifact unlocked: %s" % _artifact_name(artifact_id)}
 
 
@@ -1029,6 +1039,9 @@ func _generate_shop() -> void:
 		var upgrade_cfg: Dictionary = GameConfig.data("upgrades")["piece"][upgrade_id]
 		upgrade_offers.append({"piece": piece, "upgrade": upgrade_id, "upgrade_name": upgrade_cfg["name"],
 			"price": int(upgrade_cfg["price"]), "sold": false})
+	_note_seen("cards", cards.map(func(offer: Dictionary) -> String: return offer["card"].type))
+	_note_seen("pieces", pieces.map(func(offer: Dictionary) -> String: return offer["piece"].type))
+	_note_seen("artifacts", artifact_offers.map(func(offer: Dictionary) -> String: return offer["id"]))
 	_shop = {
 		"cards": cards,
 		"pieces": pieces,
@@ -1064,10 +1077,15 @@ func _generate_coaching() -> void:
 ## The ids in `upgrade_ids` the piece may take: its type is not in the upgrade's `not_for`
 ## (Called Up skips pawns, D86) and, if the upgrade has `only_for`, is in it (+1 Mark / +1 Sap, D117).
 func _upgrades_for(piece: PieceData, upgrade_ids: Array) -> Array:
+	return upgrades_for_type(piece.type, upgrade_ids)
+
+
+## The same rule by piece type (the Compendium lists a piece's possible upgrades).
+static func upgrades_for_type(piece_type: String, upgrade_ids: Array) -> Array:
 	var upgrades_cfg: Dictionary = GameConfig.data("upgrades")["piece"]
 	return upgrade_ids.filter(func(id: String) -> bool:
 		var cfg: Dictionary = upgrades_cfg[id]
-		return not piece.type in cfg.get("not_for", []) and (not cfg.has("only_for") or piece.type in cfg["only_for"]))
+		return not piece_type in cfg.get("not_for", []) and (not cfg.has("only_for") or piece_type in cfg["only_for"]))
 
 
 func _coaching_offer(kind: String, item: RefCounted) -> Dictionary:
@@ -1138,6 +1156,11 @@ func _phase_error(expected: Phase) -> Dictionary:
 
 func _not_enough_points(price: int) -> String:
 	return "Not enough points (costs %d, you have %d)" % [price, points]
+
+
+## Records ids of `kind` in the Compendium (MetaStore.mark_seen).
+func _note_seen(kind: String, ids: Array) -> void:
+	meta.mark_seen(kind, ids)
 
 
 func _ok() -> Dictionary:

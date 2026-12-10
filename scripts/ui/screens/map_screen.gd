@@ -192,6 +192,8 @@ func _node_card(node_id: String, is_full: bool) -> PanelContainer:
 				var pieces := Ui.hbox(2)
 				for entry in opponent["pieces"]:
 					pieces.add_child(PieceToken.create(26, PieceData.new(entry["type"]), 1))
+				# The preview shows these pieces: they count as seen (Compendium).
+				Game.unlocks().mark_seen("pieces", opponent["pieces"].map(func(entry: Dictionary) -> String: return entry["type"]))
 				column.add_child(pieces)
 				column.add_child(Ui.label("Win: +%d training points and a card" % _win_points(), "Caption"))
 	# Where this path goes next, so stops that look alike can still be told apart.
